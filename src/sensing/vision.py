@@ -283,11 +283,11 @@ def run_static_sensor_log(duration_s: float, rate_hz: float, out_csv: Path, prev
 
     total_ticks = int(round(duration_s * rate_hz)) + 1
     rows: list[dict[str, object]] = []
-    preview_saved = False
+    preview_sample: tuple[np.ndarray, BallMeasurement] | None = None
 
     try:
-        # Warm up 3 frames so pipeline timestamps are steady
-        for _ in range(3):
+        # Warm up 5 frames so pipeline timestamps are steady
+        for _ in range(5):
             cam.read_bgr()
 
         t_origin = None
@@ -317,13 +317,15 @@ def run_static_sensor_log(duration_s: float, rate_hz: float, out_csv: Path, prev
                 }
             )
 
-            if preview_path is not None and not preview_saved and tick == min(10, total_ticks - 1):
-                preview_path.parent.mkdir(parents=True, exist_ok=True)
-                overlay = detector.draw_overlay(frame_bgr, meas)
-                cv2.imwrite(str(preview_path), overlay)
-                preview_saved = True
+            if preview_path is not None and preview_sample is None and tick == min(10, total_ticks - 1):
+                preview_sample = (frame_bgr, meas)
     finally:
         cam.close()
+
+    if preview_path is not None and preview_sample is not None:
+        preview_path.parent.mkdir(parents=True, exist_ok=True)
+        overlay = detector.draw_overlay(preview_sample[0], preview_sample[1])
+        cv2.imwrite(str(preview_path), overlay)
 
     fieldnames = [
         "t",
