@@ -10,4 +10,4 @@
 
 | 날짜 | 도구 · 모델 | 한 일 | 학생이 검토한 범위 | 회의록 |
 |---|---|---|---|---|
-| YYYY-MM-DD | <예: Kiro · Auto> | <예: `tools/plot.py` 작성함> | <예: 출력 그림을 로그와 대조함> | `docs/meeting-notes/<파일>` |
+| 2026-12-09 | Antigravity · Gemini 4 | `esd2026-starter` 이식(`AGENTS.md`, `hw/limits.py`), Pi OpenCV·Docker·ROS2 Jazzy 설치, `hw/fan_pwm.py` · `src/sensing/calib.py` · `src/sensing/vision.py` 작성 및 `30.01 Hz` 비전 정적 로그(`check_log.py` PASS) 검증, `Jaygg23/ESD2026` 생성·연동함 | 카메라 실시간 촬영 및 `docs/vision_calib_overlay.jpg` 눈금 오버레이를 육안 확인하고 `Jaygg23` GitHub 로그인·연동을 확인함 | `docs/meeting-notes/2026-12-09-1245-kickoff-and-vision.md` |
