@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Secrets and per-machine settings — never commit these
+.env
+*.local.*
+CLAUDE.local.md
+.claude/settings.local.json
+프로젝트 설명.txt
+EmbeddedSystems-Lecture01.pdf
+live_camera_now.jpg
+camera_preview_annotated.jpg
+
+# OS / editor / note viewer
+.DS_Store
+Thumbs.db
+.vscode/
+.obsidian/
+
+# Large media — keep a short clip or a still in docs/ instead, and note where the raw file lives
+*.mp4
+*.h264
+*.mkv
+logs/raw/
