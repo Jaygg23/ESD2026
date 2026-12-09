@@ -206,6 +206,11 @@ class PiCameraStream:
         )
         self.picam2.configure(cfg)
         self.picam2.start()
+        # Lock motorized focus at mid-tube distance (~38 cm = 2.6 diopters) to prevent focus hunting
+        try:
+            self.picam2.set_controls({"AfMode": 0, "LensPosition": 2.6})
+        except Exception:
+            pass
         # Let AE/AWB settle briefly, then lock them for consistent HSV thresholds (AGENTS.md 4-4)
         time.sleep(1.0)
         meta = self.picam2.capture_metadata()
