@@ -1,0 +1,366 @@
+"""Real-time vision sensing for 1D ball levitation using Picamera2 + OpenCV.
+
+Follows AGENTS.md sections 4-4, 4-5, 5-5, and 8-D:
+- Forces IMX708 2304x1296 full-FOV sensor mode -> 640x360 @ locked 30.0 Hz
+- Locks Auto-Exposure and Auto-White-Balance after initial convergence and logs actual values
+- Restricts HSV color + contour detection strictly inside the tilted acrylic tube ROI
+- Converts (u_px, v_px) -> height_cm solely via src.sensing.calib.TubeCalibration
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import time
+from dataclasses import dataclass
+from pathlib import Path
+import sys
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.sensing.calib import TubeCalibration, load_calibration
+
+
+@dataclass
+class BallMeasurement:
+    frame_ts_s: float
+    detected: bool
+    u_px: float
+    v_px: float
+    radius_px: float
+    height_cm: float
+    proc_ms: float
+
+
+class BallDetector:
+    """OpenCV HSV + tube-cylinder ROI contour detector."""
+
+    def __init__(self, calib: TubeCalibration | None = None):
+        import cv2
+
+        self._cv2 = cv2
+        self.calib = calib or load_calibration()
+        full_mask, self.bbox = self.calib.build_roi_mask_and_bbox()
+        x0, y0, x1, y1 = self.bbox
+        self.roi_mask_u8 = (full_mask[y0:y1, x0:x1].astype(np.uint8)) * 255
+        self.hsv_lower = np.array(self.calib.hsv_lower, dtype=np.uint8)
+        self.hsv_upper = np.array(self.calib.hsv_upper, dtype=np.uint8)
+        self.kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        self._last_height_cm = 0.0
+
+    def detect_bgr(self, frame_bgr: np.ndarray, frame_ts_s: float | None = None) -> BallMeasurement:
+        """Detect orange ball inside tube ROI from a 640x360 BGR uint8 frame."""
+        cv2 = self._cv2
+        t0 = time.perf_counter()
+        if frame_ts_s is None:
+            frame_ts_s = t0
+
+        x0, y0, x1, y1 = self.bbox
+        crop = frame_bgr[y0:y1, x0:x1]
+        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        mask = cv2.inRange(hsv, self.hsv_lower, self.hsv_upper)
+        mask = cv2.bitwise_and(mask, self.roi_mask_u8)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, self.kernel)
+
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        best_cnt = None
+        best_area = 0.0
+        for cnt in contours:
+            area = cv2.contourArea(cnt)
+            if area >= self.calib.min_contour_area_px and area > best_area:
+                best_area = area
+                best_cnt = cnt
+
+        if best_cnt is None:
+            proc_ms = (time.perf_counter() - t0) * 1e3
+            return BallMeasurement(
+                frame_ts_s=frame_ts_s,
+                detected=False,
+                u_px=float("nan"),
+                v_px=float("nan"),
+                radius_px=0.0,
+                height_cm=self._last_height_cm,
+                proc_ms=proc_ms,
+            )
+
+        m = cv2.moments(best_cnt)
+        if m["m00"] <= 1e-6:
+            proc_ms = (time.perf_counter() - t0) * 1e3
+            return BallMeasurement(
+                frame_ts_s=frame_ts_s,
+                detected=False,
+                u_px=float("nan"),
+                v_px=float("nan"),
+                radius_px=0.0,
+                height_cm=self._last_height_cm,
+                proc_ms=proc_ms,
+            )
+
+        u_px = float(m["m10"] / m["m00"]) + x0
+        v_px = float(m["m01"] / m["m00"]) + y0
+        radius_px = float(np.sqrt(best_area / np.pi))
+        height_cm = self.calib.pixel_to_height_cm(u_px, v_px)
+        self._last_height_cm = height_cm
+        proc_ms = (time.perf_counter() - t0) * 1e3
+
+        return BallMeasurement(
+            frame_ts_s=frame_ts_s,
+            detected=True,
+            u_px=u_px,
+            v_px=v_px,
+            radius_px=radius_px,
+            height_cm=height_cm,
+            proc_ms=proc_ms,
+        )
+
+    def draw_overlay(self, frame_bgr: np.ndarray, meas: BallMeasurement) -> np.ndarray:
+        """Draw tilted tube ROI boundary, cm ruler ticks (0..30cm), and detected ball."""
+        cv2 = self._cv2
+        vis = frame_bgr.copy()
+
+        # Draw ROI contour
+        full_mask, _ = self.calib.build_roi_mask_and_bbox()
+        roi_u8 = (full_mask.astype(np.uint8)) * 255
+        cnts, _ = cv2.findContours(roi_u8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cv2.drawContours(vis, cnts, -1, (0, 230, 255), 1)
+
+        # Draw centerline and 5 cm ticks
+        u_start, v_start = self.calib.height_cm_to_pixel(0.0)
+        u_end, v_end = self.calib.height_cm_to_pixel(30.0)
+        cv2.line(
+            vis,
+            (int(round(u_start)), int(round(v_start))),
+            (int(round(u_end)), int(round(v_end))),
+            (180, 180, 180),
+            1,
+        )
+        eh_u, eh_v = self.calib.axis_unit_vec
+        perp_u, perp_v = -eh_v, eh_u
+        for cm in range(0, 31, 5):
+            uc, vc = self.calib.height_cm_to_pixel(float(cm))
+            p1 = (int(round(uc - 18 * perp_u)), int(round(vc - 18 * perp_v)))
+            p2 = (int(round(uc + 18 * perp_u)), int(round(vc + 18 * perp_v)))
+            cv2.line(vis, p1, p2, (255, 220, 0), 1)
+            cv2.putText(
+                vis,
+                f"{cm}cm",
+                (int(round(uc - 14)), int(round(vc - 22))),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.38,
+                (255, 230, 0),
+                1,
+                cv2.LINE_AA,
+            )
+
+        if meas.detected:
+            c = (int(round(meas.u_px)), int(round(meas.v_px)))
+            r = max(4, int(round(meas.radius_px)))
+            cv2.circle(vis, c, r, (0, 255, 0), 2)
+            cv2.circle(vis, c, 3, (0, 255, 0), -1)
+            cv2.putText(
+                vis,
+                f"h={meas.height_cm:.2f} cm ({meas.proc_ms:.1f} ms)",
+                (12, 24),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.6,
+                (0, 255, 0),
+                2,
+                cv2.LINE_AA,
+            )
+        else:
+            cv2.putText(
+                vis,
+                "BALL NOT DETECTED",
+                (12, 24),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.6,
+                (0, 0, 255),
+                2,
+                cv2.LINE_AA,
+            )
+        return vis
+
+
+class PiCameraStream:
+    """Deterministic 30 Hz Picamera2 stream with locked exposure & white balance."""
+
+    def __init__(self, calib: TubeCalibration | None = None, rate_hz: float = 30.0):
+        from picamera2 import Picamera2
+
+        self.calib = calib or load_calibration()
+        self.rate_hz = rate_hz
+        self.frame_period_us = int(round(1_000_000.0 / rate_hz))
+        self.picam2 = Picamera2()
+        self.camera_settings: dict[str, object] = {}
+
+    def start(self) -> dict[str, object]:
+        cfg = self.picam2.create_video_configuration(
+            sensor={"output_size": (2304, 1296)},
+            main={"size": (self.calib.frame_width, self.calib.frame_height), "format": "RGB888"},
+            controls={"FrameDurationLimits": (self.frame_period_us, self.frame_period_us)},
+            buffer_count=4,
+        )
+        self.picam2.configure(cfg)
+        self.picam2.start()
+        # Let AE/AWB settle briefly, then lock them for consistent HSV thresholds (AGENTS.md 4-4)
+        time.sleep(1.0)
+        meta = self.picam2.capture_metadata()
+        exp_us = int(meta.get("ExposureTime", 15000))
+        gain = float(meta.get("AnalogueGain", 1.2))
+        cgains = tuple(float(x) for x in meta.get("ColourGains", (1.9, 2.0)))
+        # Ensure exposure fits comfortably inside frame period
+        max_exp_us = int(self.frame_period_us * 0.85)
+        exp_us = min(exp_us, max_exp_us)
+
+        self.picam2.set_controls(
+            {
+                "AeEnable": False,
+                "AwbEnable": False,
+                "ExposureTime": exp_us,
+                "AnalogueGain": gain,
+                "ColourGains": cgains,
+                "FrameDurationLimits": (self.frame_period_us, self.frame_period_us),
+            }
+        )
+        time.sleep(0.2)
+        self.camera_settings = {
+            "rate_hz": self.rate_hz,
+            "frame_period_us": self.frame_period_us,
+            "exposure_us": exp_us,
+            "analogue_gain": round(gain, 4),
+            "colour_gains": [round(cgains[0], 4), round(cgains[1], 4)],
+            "sensor_mode": [2304, 1296],
+            "frame_size": [self.calib.frame_width, self.calib.frame_height],
+        }
+        return self.camera_settings
+
+    def read_bgr(self) -> tuple[np.ndarray, float]:
+        """Capture latest BGR frame (Picamera2 RGB888 stream is BGR in memory) and timestamp."""
+        req = self.picam2.capture_request()
+        try:
+            arr = req.make_array("main").copy()
+            meta = req.get_metadata()
+            # SensorTimestamp is in nanoseconds on monotonic clock
+            ts_ns = meta.get("SensorTimestamp")
+            ts_s = (ts_ns * 1e-9) if ts_ns is not None else time.monotonic()
+            return arr, ts_s
+        finally:
+            req.release()
+
+    def close(self) -> None:
+        try:
+            self.picam2.stop()
+        except Exception:
+            pass
+        try:
+            self.picam2.close()
+        except Exception:
+            pass
+
+
+def run_static_sensor_log(duration_s: float, rate_hz: float, out_csv: Path, preview_path: Path | None) -> int:
+    """Capture a fixed-rate vision CSV log (fan OFF) to validate sensing and check_log.py."""
+    import cv2
+
+    calib = load_calibration()
+    detector = BallDetector(calib)
+    cam = PiCameraStream(calib, rate_hz=rate_hz)
+    out_csv.parent.mkdir(parents=True, exist_ok=True)
+
+    settings = cam.start()
+    meta_path = out_csv.with_suffix(".meta.json")
+    with open(meta_path, "w", encoding="utf-8") as mf:
+        json.dump(settings, mf, indent=2)
+
+    total_ticks = int(round(duration_s * rate_hz)) + 1
+    rows: list[dict[str, object]] = []
+    preview_saved = False
+
+    try:
+        # Warm up 3 frames so pipeline timestamps are steady
+        for _ in range(3):
+            cam.read_bgr()
+
+        t_origin = None
+        for tick in range(total_ticks):
+            frame_bgr, sensor_ts = cam.read_bgr()
+            if t_origin is None:
+                t_origin = sensor_ts
+            rel_t = sensor_ts - t_origin
+            meas = detector.detect_bgr(frame_bgr, frame_ts_s=rel_t)
+
+            rows.append(
+                {
+                    "t": f"{rel_t:.6f}",
+                    "tick": tick,
+                    "u_px": f"{meas.u_px:.2f}" if meas.detected else "nan",
+                    "v_px": f"{meas.v_px:.2f}" if meas.detected else "nan",
+                    "detected": 1 if meas.detected else 0,
+                    "height_cm": f"{meas.height_cm:.4f}",
+                    "ref_cm": "0.0000",
+                    "err_cm": f"{0.0 - meas.height_cm:.4f}",
+                    "duty": "0.0000",
+                    "clipped": 0,
+                    "kp": "0.0000",
+                    "ki": "0.0000",
+                    "kd": "0.0000",
+                    "proc_ms": f"{meas.proc_ms:.3f}",
+                }
+            )
+
+            if preview_path is not None and not preview_saved and tick == min(10, total_ticks - 1):
+                preview_path.parent.mkdir(parents=True, exist_ok=True)
+                overlay = detector.draw_overlay(frame_bgr, meas)
+                cv2.imwrite(str(preview_path), overlay)
+                preview_saved = True
+    finally:
+        cam.close()
+
+    fieldnames = [
+        "t",
+        "tick",
+        "u_px",
+        "v_px",
+        "detected",
+        "height_cm",
+        "ref_cm",
+        "err_cm",
+        "duty",
+        "clipped",
+        "kp",
+        "ki",
+        "kd",
+        "proc_ms",
+    ]
+    with open(out_csv, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    det_count = sum(int(r["detected"]) for r in rows)
+    heights = [float(r["height_cm"]) for r in rows if int(r["detected"]) == 1]
+    procs = [float(r["proc_ms"]) for r in rows]
+    print(
+        f"Saved {len(rows)} samples to {out_csv} | detected={det_count}/{len(rows)} "
+        f"| height_cm={np.mean(heights):.3f}+/-{np.std(heights):.3f} "
+        f"| proc_ms={np.mean(procs):.2f} (max {np.max(procs):.2f})"
+    )
+    return 0
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description="Vision ball height logger (fan OFF validation).")
+    p.add_argument("--duration", type=float, default=5.0, help="logging duration in seconds")
+    p.add_argument("--rate", type=float, default=30.0, help="camera frame rate in Hz")
+    p.add_argument("--out", type=Path, required=True, help="output CSV path")
+    p.add_argument("--save-preview", type=Path, default=None, help="optional annotated JPEG path")
+    args = p.parse_args()
+    return run_static_sensor_log(args.duration, args.rate, args.out, args.save_preview)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,19 @@
+{
+  "frame_width": 640,
+  "frame_height": 360,
+  "sensor_mode": [2304, 1296],
+  "ball_diameter_cm": 4.0,
+  "u0_px": 481.9,
+  "v0_px": 218.7,
+  "u_top_px": 10.0,
+  "v_top_px": 168.7,
+  "px_per_cm": 15.702,
+  "tube_half_width_px": 44.0,
+  "s_min_px": -36.0,
+  "s_max_px": 490.0,
+  "hsv_lower": [4, 120, 90],
+  "hsv_upper": [26, 255, 255],
+  "min_contour_area_px": 180.0,
+  "calibrated_at": "2026-12-09 12:54",
+  "notes": "Measured from fixed IMX708 2304x1296 full-FOV -> 640x360 frame with 4.0cm orange table tennis ball at 0.0cm fan rest stop."
+}
