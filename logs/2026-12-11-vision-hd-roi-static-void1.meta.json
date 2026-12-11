@@ -1,0 +1,18 @@
+{
+  "rate_hz": 30.0,
+  "frame_period_us": 33333,
+  "exposure_us": 21109,
+  "analogue_gain": 1.1228,
+  "colour_gains": [
+    1.9177,
+    2.0442
+  ],
+  "sensor_mode": [
+    2304,
+    1296
+  ],
+  "frame_size": [
+    1280,
+    720
+  ]
+}
