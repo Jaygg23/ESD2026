@@ -144,6 +144,7 @@ def run_closed_loop(
     stall_s = 0.0
     applied_duty = 0.0
     prev_rel_t: float | None = None
+    ramped_ref_cm = float(sched[0][2]) if sched else float(target_cm)
     stage_snaps: dict[int, tuple[float, object, object]] = {}
 
     def _draw_target_line(vis_img: object, det: object, ref_val: float) -> None:
@@ -207,6 +208,16 @@ def run_closed_loop(
             dt = period_s if prev_rel_t is None else max(1e-4, rel_t - prev_rel_t)
             prev_rel_t = rel_t
 
+            if sched:
+                max_step = 3.5 * dt
+                diff = active_ref_cm - ramped_ref_cm
+                if abs(diff) <= max_step:
+                    ramped_ref_cm = active_ref_cm
+                else:
+                    ramped_ref_cm += math.copysign(max_step, diff)
+            else:
+                ramped_ref_cm = active_ref_cm
+
             h_est_cm, v_est_cm_s, _ = estimator.update(sample.height_cm, sample.detected, dt=dt)
 
             if sample.detected and sample.height_cm >= HEIGHT_MAX_CM:
@@ -234,7 +245,7 @@ def run_closed_loop(
                     mode = "estop"
                     w_hat = ctrl.w_hat
                 else:
-                    step = ctrl.update(active_ref_cm, h_est_cm, v_est_cm_s, dt=dt)
+                    step = ctrl.update(ramped_ref_cm, h_est_cm, v_est_cm_s, dt=dt)
                     u_cmd = step.u_cmd
                     err_cm = step.err_cm
                     mode = step.mode
