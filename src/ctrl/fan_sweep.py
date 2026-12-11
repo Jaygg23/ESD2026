@@ -53,6 +53,26 @@ def parse_profile(profile_str: str) -> list[float]:
     return vals
 
 
+def parse_steps(steps_str: str) -> list[tuple[float, float]]:
+    """Parse comma-separated `duty:duration_s` schedule into (duty, duration_s) pairs."""
+    pairs: list[tuple[float, float]] = []
+    for tok in steps_str.split(","):
+        tok = tok.strip()
+        if not tok:
+            continue
+        if ":" not in tok:
+            raise ValueError(f"Invalid step '{tok}': expected duty:duration_s")
+        d_str, dur_str = tok.split(":", 1)
+        duty = float(d_str.strip())
+        dur_s = float(dur_str.strip())
+        if dur_s <= 0:
+            raise ValueError(f"Step duration must be positive, got {dur_s}")
+        pairs.append((duty, dur_s))
+    if not pairs:
+        raise ValueError("Steps schedule must contain at least one entry")
+    return pairs
+
+
 def _default_synthetic_sensor(tick: int, rel_t: float, applied_duty: float) -> SweepSample:
     """Lightweight dry-run plant stub (no OpenCV dependency)."""
     h_cm = 2.5 + max(0.0, applied_duty - 0.55) * 45.0
@@ -74,13 +94,23 @@ def run_fan_sweep(
     out_csv: Path = Path("logs/fan_sweep.csv"),
     dry_run: bool = False,
     sensor_fn: Callable[[int, float, float], SweepSample] | None = None,
+    steps: Sequence[tuple[float, float]] | None = None,
+    kick_until_cm: float | None = None,
 ) -> dict[str, object]:
     """Execute a step-wise fan PWM sweep at fixed 30 Hz and save CSV log."""
-    if rate_hz <= 0 or step_s <= 0:
-        raise ValueError("rate_hz and step_s must be positive")
+    if rate_hz <= 0:
+        raise ValueError("rate_hz must be positive")
+    if steps is not None:
+        schedule = [(float(d), float(dur)) for d, dur in steps]
+        if not schedule or any(dur <= 0 for _, dur in schedule):
+            raise ValueError("All step durations must be positive")
+    else:
+        if step_s <= 0:
+            raise ValueError("step_s must be positive")
+        schedule = [(float(d), float(step_s)) for d in profile]
 
-    step_ticks = max(1, int(round(step_s * rate_hz)))
-    total_ticks = len(profile) * step_ticks
+    step_target_ticks = [max(1, int(round(dur * rate_hz))) for _, dur in schedule]
+    max_total_ticks = sum(step_target_ticks)
     period_s = 1.0 / rate_hz
 
     driver = FanPWMDriver(gpio_bcm=FAN_GPIO_BCM, freq_hz=FAN_PWM_FREQ_HZ, dry_run=dry_run)
@@ -96,22 +126,28 @@ def run_fan_sweep(
         detector = BallDetector(calib)
         cam = PiCameraStream(calib, rate_hz=rate_hz)
         camera_settings = cam.start()
-        for _ in range(5):
-            cam.read_bgr()
+        for warm_i in range(5):
+            warm_frame, _ = cam.read_bgr()
+            if warm_i >= 3:
+                detector.detect_bgr(warm_frame, frame_ts_s=0.0)
 
     rows: list[dict[str, object]] = []
     safety_stop = "none"
     lost_frames = 0
     stall_s = 0.0
     applied_duty = 0.0
+    step_idx = 0
+    step_elapsed_ticks = 0
+    kick_exit_tick: int | None = None
 
     try:
         t_origin: float | None = None
         perf_t0 = time.perf_counter()
 
-        for tick in range(total_ticks):
-            step_idx = min(len(profile) - 1, tick // step_ticks)
-            req_duty = float(profile[step_idx])
+        for tick in range(max_total_ticks):
+            if step_idx >= len(schedule):
+                break
+            req_duty = schedule[step_idx][0]
 
             if cam is not None and detector is not None:
                 frame_bgr, sensor_ts = cam.read_bgr()
@@ -168,10 +204,12 @@ def run_fan_sweep(
                     else:
                         applied_duty, was_clipped = driver.set_duty(req_duty, apply_slew_limit=True)
 
+            logged_step_idx = step_idx
             rows.append(
                 {
                     "t": f"{rel_t:.6f}",
                     "tick": tick,
+                    "step_idx": logged_step_idx,
                     "requested_duty": f"{req_duty:.4f}",
                     "applied_duty": f"{applied_duty:.4f}",
                     "was_clipped": 1 if was_clipped else 0,
@@ -187,6 +225,22 @@ def run_fan_sweep(
 
             if safety_stop != "none":
                 break
+
+            step_elapsed_ticks += 1
+            kick_triggered = (
+                kick_until_cm is not None
+                and req_duty >= 0.99
+                and meas.detected
+                and meas.height_cm >= kick_until_cm
+            )
+            if kick_triggered:
+                if kick_exit_tick is None:
+                    kick_exit_tick = tick
+                step_idx += 1
+                step_elapsed_ticks = 0
+            elif step_elapsed_ticks >= step_target_ticks[step_idx]:
+                step_idx += 1
+                step_elapsed_ticks = 0
     finally:
         driver.emergency_stop()
         final_duty = driver.current_duty
@@ -198,6 +252,7 @@ def run_fan_sweep(
     fieldnames = [
         "t",
         "tick",
+        "step_idx",
         "requested_duty",
         "applied_duty",
         "was_clipped",
@@ -215,8 +270,11 @@ def run_fan_sweep(
         writer.writerows(rows)
 
     summary: dict[str, object] = {
-        "profile": list(profile),
-        "step_s": step_s,
+        "profile": [d for d, _ in schedule],
+        "steps": [[d, dur] for d, dur in schedule],
+        "step_s": step_s if steps is None else None,
+        "kick_until_cm": kick_until_cm,
+        "kick_exit_tick": kick_exit_tick,
         "rate_hz": rate_hz,
         "dry_run": dry_run,
         "backend": driver.backend,
@@ -241,11 +299,24 @@ def main() -> int:
         help="comma-separated duty profile in [0.0, 1.0]",
     )
     p.add_argument("--step-s", type=float, default=3.0, help="seconds per step")
+    p.add_argument(
+        "--steps",
+        type=str,
+        default=None,
+        help="comma-separated duty:duration_s pairs overriding --profile/--step-s",
+    )
+    p.add_argument(
+        "--kick-until-cm",
+        type=float,
+        default=None,
+        help="exit any >=0.99 launch step to the next step once ball height reaches this cm",
+    )
     p.add_argument("--rate", type=float, default=30.0, help="loop rate in Hz")
     p.add_argument("--out", type=Path, required=True, help="output CSV path")
     p.add_argument("--dry-run", action="store_true", help="simulate GPIO without actuating physical fan")
     args = p.parse_args()
 
+    steps = parse_steps(args.steps) if args.steps is not None else None
     profile = parse_profile(args.profile)
     summary = run_fan_sweep(
         profile=profile,
@@ -253,6 +324,8 @@ def main() -> int:
         rate_hz=args.rate,
         out_csv=args.out,
         dry_run=args.dry_run,
+        steps=steps,
+        kick_until_cm=args.kick_until_cm,
     )
     print(
         f"Sweep finished: samples={summary['samples']} safety_stop={summary['safety_stop']} "
