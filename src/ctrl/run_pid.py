@@ -39,6 +39,7 @@ from src.ctrl.pid import (
     PIDConfig,
     compute_step_metrics,
     load_pid_config,
+    setpoint_bias_cm,
 )
 from src.sensing.vision import HeightStateEstimator
 
@@ -245,7 +246,9 @@ def run_closed_loop(
                     mode = "estop"
                     w_hat = ctrl.w_hat
                 else:
-                    step = ctrl.update(ramped_ref_cm, h_est_cm, v_est_cm_s, dt=dt)
+                    step = ctrl.update(
+                        ramped_ref_cm + setpoint_bias_cm(active_ref_cm), h_est_cm, v_est_cm_s, dt=dt
+                    )
                     u_cmd = step.u_cmd
                     err_cm = step.err_cm
                     mode = step.mode
@@ -438,9 +441,10 @@ def main() -> int:
     p.add_argument("--kd", type=float, default=None)
     p.add_argument("--kw", type=float, default=None)
     p.add_argument("--dry-run", action="store_true", help="simulate GPIO & physics without actuating hardware")
+    p.add_argument("--loop", action="store_true", help="prompt for a target repeatedly; hold each for --duration then stop the fan ('q' quits)")
+    p.add_argument("--inputs", type=str, default=None, help="comma-separated scripted prompt answers for --loop (testing)")
     args = p.parse_args()
 
-    target_cm = prompt_target_cm() if args.target is None else float(args.target)
     cfg = load_pid_config(args.params)
     overrides = {
         k: v
@@ -450,6 +454,48 @@ def main() -> int:
     if overrides:
         cfg = PIDConfig(**{**cfg.to_dict(), **overrides}).clamped()
 
+    if args.loop:
+        scripted = [s.strip() for s in args.inputs.split(",")] if args.inputs else None
+        valid = set(VALID_SETPOINTS_CM)
+        while True:
+            if scripted is not None:
+                if not scripted:
+                    break
+                raw = scripted.pop(0)
+            else:
+                raw = input(PROMPT_TEXT + "(종료: q) ").strip()
+            if raw.lower() in ("q", "quit", "exit", "종료"):
+                break
+            try:
+                tgt = int(raw)
+            except ValueError:
+                print(f"잘못된 입력입니다. {VALID_SETPOINTS_CM} 중 정수 또는 q 를 입력하세요.")
+                continue
+            if tgt not in valid:
+                print(f"범위를 벗어났습니다. {VALID_SETPOINTS_CM} 중 하나를 입력하세요.")
+                continue
+            stamp = time.strftime("%H%M%S")
+            out_csv = args.out or Path(f"logs/hold_{tgt}cm_{stamp}.csv")
+            summary = run_closed_loop(
+                target_cm=float(tgt),
+                duration_s=args.duration,
+                rate_hz=args.rate,
+                out_csv=out_csv,
+                save_verify_img=args.save_verify_img,
+                pid_cfg=cfg,
+                dry_run=args.dry_run,
+            )
+            m = summary["metrics"]
+            print(
+                f"[hold] target={tgt}cm stop={summary['safety_stop']} rmse_ss={m['rmse_ss_cm']}cm "
+                f"osc_sd={m['osc_sd_cm']}cm peak={m['peak_cm']}cm out={out_csv}"
+            )
+            if summary["safety_stop"] != "none":
+                print("안전 정지가 발생해 루프를 종료합니다.")
+                break
+        return 0
+
+    target_cm = prompt_target_cm() if args.target is None else float(args.target)
     out_csv = args.out or Path(f"logs/pid_{int(round(target_cm))}cm.csv")
     summary = run_closed_loop(
         target_cm=target_cm,
