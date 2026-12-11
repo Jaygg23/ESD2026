@@ -262,7 +262,9 @@ class BallLevitationController:
         if ref_cm <= self.plant_params.h_rest_cm + 0.5:
             self._phase = "track"
         elif self._phase == "launch":
-            if h_est_cm >= eff_unstick_h or self._vel_filt >= 1.0:
+            if w_p >= (w_unstick - 0.025) and (
+                h_est_cm >= eff_unstick_h or self._vel_filt >= 1.5
+            ):
                 if ref_cm <= 12.5 and cfg.brake_ticks_low > 0:
                     self._phase = "brake"
                     self._brake_rem = cfg.brake_ticks_low

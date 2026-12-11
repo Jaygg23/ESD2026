@@ -16,7 +16,7 @@ import math
 from pathlib import Path
 import sys
 import time
-from typing import Callable
+from typing import Callable, Sequence
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -79,8 +79,22 @@ def run_closed_loop(
     dry_run: bool = False,
     sensor_fn: Callable[[int, float, float], VisionSample] | None = None,
     q_tuner: object | None = None,
+    target_schedule: Sequence[tuple[float, float]] | None = None,
+    save_stage_dir: Path | None = None,
 ) -> dict[str, object]:
     """Execute fixed-rate 30 Hz closed-loop ball levitation control and log metrics."""
+    sched: list[tuple[float, float, float, float]] = []
+    if target_schedule is not None:
+        raw_sched = [(float(r), float(h)) for r, h in target_schedule]
+        if not raw_sched or any(h <= 0.0 for _, h in raw_sched):
+            raise ValueError("target_schedule must be non-empty with positive hold durations")
+        cursor = 0.0
+        for r, h in raw_sched:
+            sched.append((cursor, cursor + h, r, h))
+            cursor += h
+        duration_s = cursor
+        target_cm = sched[0][2]
+
     if rate_hz <= 0 or duration_s <= 0:
         raise ValueError("rate_hz and duration_s must be positive")
 
@@ -130,12 +144,34 @@ def run_closed_loop(
     stall_s = 0.0
     applied_duty = 0.0
     prev_rel_t: float | None = None
+    stage_snaps: dict[int, tuple[float, object, object]] = {}
+
+    def _draw_target_line(vis_img: object, det: object, ref_val: float) -> None:
+        import cv2
+
+        uc_ref, vc_ref = det.calib.height_cm_to_pixel(float(ref_val))
+        eh_u, eh_v = det.calib.axis_unit_vec
+        perp_u, perp_v = -eh_v, eh_u
+        span = 45 if det.calib.frame_width >= 1000 else 24
+        p1 = (int(round(uc_ref - span * perp_u)), int(round(vc_ref - span * perp_v)))
+        p2 = (int(round(uc_ref + span * perp_u)), int(round(vc_ref + span * perp_v)))
+        cv2.line(vis_img, p1, p2, (0, 0, 255), 2)
+
+    def _active_stage(t_val: float) -> tuple[int, float, float, float]:
+        if not sched:
+            return 0, float(target_cm), t_val, float(duration_s)
+        for idx, (s0, s1, ref_s, hold_s) in enumerate(sched):
+            if t_val < s1 or idx == len(sched) - 1:
+                return idx, ref_s, max(0.0, t_val - s0), hold_s
+        return len(sched) - 1, sched[-1][2], sched[-1][3], sched[-1][3]
 
     try:
         t_origin: float | None = None
         perf_t0 = time.perf_counter()
 
         for tick in range(total_ticks):
+            roi_bgr = None
+            m = None
             if cam is not None and detector is not None:
                 roi_bgr, sensor_ts = cam.read_bgr_roi(detector.bbox)
                 if t_origin is None:
@@ -158,6 +194,16 @@ def run_closed_loop(
                     h_sim = sim_plant.h_cm if tick == 0 else sim_plant.step(applied_duty, dt=period_s)
                     sample = VisionSample(detected=True, height_cm=h_sim, proc_ms=0.5)
 
+            stage_idx, active_ref_cm, stage_t_in, stage_hold_s = _active_stage(rel_t)
+            if (
+                save_stage_dir is not None
+                and roi_bgr is not None
+                and m is not None
+                and stage_idx not in stage_snaps
+                and stage_t_in >= max(0.0, stage_hold_s - 0.5)
+            ):
+                stage_snaps[stage_idx] = (active_ref_cm, roi_bgr.copy(), m)
+
             dt = period_s if prev_rel_t is None else max(1e-4, rel_t - prev_rel_t)
             prev_rel_t = rel_t
 
@@ -169,7 +215,7 @@ def run_closed_loop(
                 applied_duty = 0.0
                 u_cmd = 0.0
                 was_clipped = False
-                err_cm = target_cm - sample.height_cm
+                err_cm = active_ref_cm - sample.height_cm
                 mode = "estop"
                 w_hat = ctrl.w_hat
             else:
@@ -184,11 +230,11 @@ def run_closed_loop(
                     applied_duty = 0.0
                     u_cmd = 0.0
                     was_clipped = False
-                    err_cm = target_cm - h_est_cm
+                    err_cm = active_ref_cm - h_est_cm
                     mode = "estop"
                     w_hat = ctrl.w_hat
                 else:
-                    step = ctrl.update(target_cm, h_est_cm, v_est_cm_s, dt=dt)
+                    step = ctrl.update(active_ref_cm, h_est_cm, v_est_cm_s, dt=dt)
                     u_cmd = step.u_cmd
                     err_cm = step.err_cm
                     mode = step.mode
@@ -226,7 +272,7 @@ def run_closed_loop(
                 {
                     "t": f"{rel_t:.6f}",
                     "tick": tick,
-                    "ref_cm": f"{target_cm:.2f}",
+                    "ref_cm": f"{active_ref_cm:.2f}",
                     "height_cm": f"{sample.height_cm:.4f}" if sample.detected else "nan",
                     "h_est_cm": f"{h_est_cm:.4f}",
                     "v_est_cm_s": f"{v_est_cm_s:.3f}",
@@ -258,15 +304,27 @@ def run_closed_loop(
                 full_bgr, _ = cam.read_bgr()
                 full_meas = detector.detect_bgr(full_bgr, frame_ts_s=0.0)
                 vis = detector.draw_overlay(full_bgr, full_meas)
-                uc_ref, vc_ref = detector.calib.height_cm_to_pixel(float(target_cm))
-                eh_u, eh_v = detector.calib.axis_unit_vec
-                perp_u, perp_v = -eh_v, eh_u
-                span = 45 if detector.calib.frame_width >= 1000 else 24
-                p1 = (int(round(uc_ref - span * perp_u)), int(round(vc_ref - span * perp_v)))
-                p2 = (int(round(uc_ref + span * perp_u)), int(round(vc_ref + span * perp_v)))
-                cv2.line(vis, p1, p2, (0, 0, 255), 2)
+                end_ref = sched[-1][2] if sched else target_cm
+                _draw_target_line(vis, detector, end_ref)
                 save_verify_img.parent.mkdir(parents=True, exist_ok=True)
                 cv2.imwrite(str(save_verify_img), vis)
+            except Exception:
+                pass
+        if save_stage_dir is not None and detector is not None and stage_snaps:
+            try:
+                import cv2
+                import numpy as np
+
+                save_stage_dir.mkdir(parents=True, exist_ok=True)
+                x0, y0, x1, y1 = detector.bbox
+                fh, fw = detector.calib.frame_height, detector.calib.frame_width
+                for s_idx, (s_ref, s_roi, s_meas) in sorted(stage_snaps.items()):
+                    canvas = np.zeros((fh, fw, 3), dtype=np.uint8)
+                    canvas[y0:y1, x0:x1] = s_roi
+                    vis = detector.draw_overlay(canvas, s_meas)
+                    _draw_target_line(vis, detector, s_ref)
+                    out_p = save_stage_dir / f"stage_{s_idx + 1:02d}_{int(round(s_ref))}cm.jpg"
+                    cv2.imwrite(str(out_p), vis)
             except Exception:
                 pass
         driver.emergency_stop()
@@ -304,9 +362,39 @@ def run_closed_loop(
     metrics = compute_step_metrics(ts_list, hs_list, ref_cm=target_cm, steady_start_s=max(5.0, duration_s - 4.0))
     det_rate_pct = 100.0 * sum(int(r["detected"]) for r in rows) / max(1, len(rows))
 
+    stage_metrics: list[dict[str, object]] = []
+    if sched:
+        import numpy as np
+
+        t_arr = np.asarray(ts_list, dtype=np.float64)
+        h_arr = np.asarray(hs_list, dtype=np.float64)
+        for s_idx, (s0, s1, s_ref, hold_s) in enumerate(sched):
+            m_all = (t_arr >= s0) & (t_arr < s1)
+            if not np.any(m_all):
+                continue
+            h_seg = h_arr[m_all]
+            tail_start = max(s0, s1 - min(5.0, 0.5 * hold_s))
+            m_tail = (t_arr >= tail_start) & (t_arr < s1)
+            h_tail = h_arr[m_tail] if np.any(m_tail) else h_seg
+            err_tail = s_ref - h_tail
+            stage_metrics.append(
+                {
+                    "stage": s_idx + 1,
+                    "target_cm": s_ref,
+                    "samples": int(np.sum(m_all)),
+                    "mean_h_cm": round(float(np.mean(h_tail)), 3),
+                    "rmse_tail_cm": round(float(np.sqrt(np.mean(err_tail ** 2))), 3),
+                    "osc_sd_cm": round(float(np.std(h_tail, ddof=1)) if len(h_tail) >= 2 else 0.0, 3),
+                    "peak_cm": round(float(np.max(h_seg)), 3),
+                    "min_cm": round(float(np.min(h_seg)), 3),
+                }
+            )
+
     summary: dict[str, object] = {
         "target_cm": target_cm,
         "duration_s": duration_s,
+        "schedule": [(r, h) for _, _, r, h in sched] if sched else None,
+        "stage_metrics": stage_metrics,
         "rate_hz": rate_hz,
         "dry_run": dry_run,
         "backend": driver.backend,
