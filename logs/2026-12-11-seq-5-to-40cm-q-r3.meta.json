@@ -1,0 +1,176 @@
+{
+  "target_cm": 5.0,
+  "duration_s": 80.0,
+  "schedule": [
+    [
+      5.0,
+      10.0
+    ],
+    [
+      10.0,
+      10.0
+    ],
+    [
+      15.0,
+      10.0
+    ],
+    [
+      20.0,
+      10.0
+    ],
+    [
+      25.0,
+      10.0
+    ],
+    [
+      30.0,
+      10.0
+    ],
+    [
+      35.0,
+      10.0
+    ],
+    [
+      40.0,
+      10.0
+    ]
+  ],
+  "stage_metrics": [
+    {
+      "stage": 1,
+      "target_cm": 5.0,
+      "samples": 301,
+      "mean_h_cm": 5.143,
+      "rmse_tail_cm": 2.247,
+      "osc_sd_cm": 2.25,
+      "peak_cm": 12.172,
+      "min_cm": 2.47
+    },
+    {
+      "stage": 2,
+      "target_cm": 10.0,
+      "samples": 300,
+      "mean_h_cm": 10.4,
+      "rmse_tail_cm": 0.914,
+      "osc_sd_cm": 0.825,
+      "peak_cm": 11.54,
+      "min_cm": 2.487
+    },
+    {
+      "stage": 3,
+      "target_cm": 15.0,
+      "samples": 300,
+      "mean_h_cm": 14.784,
+      "rmse_tail_cm": 0.526,
+      "osc_sd_cm": 0.481,
+      "peak_cm": 18.693,
+      "min_cm": 11.413
+    },
+    {
+      "stage": 4,
+      "target_cm": 20.0,
+      "samples": 300,
+      "mean_h_cm": 20.226,
+      "rmse_tail_cm": 1.2,
+      "osc_sd_cm": 1.182,
+      "peak_cm": 22.979,
+      "min_cm": 15.577
+    },
+    {
+      "stage": 5,
+      "target_cm": 25.0,
+      "samples": 300,
+      "mean_h_cm": 25.315,
+      "rmse_tail_cm": 0.711,
+      "osc_sd_cm": 0.64,
+      "peak_cm": 27.562,
+      "min_cm": 21.132
+    },
+    {
+      "stage": 6,
+      "target_cm": 30.0,
+      "samples": 300,
+      "mean_h_cm": 30.381,
+      "rmse_tail_cm": 0.69,
+      "osc_sd_cm": 0.578,
+      "peak_cm": 32.646,
+      "min_cm": 24.437
+    },
+    {
+      "stage": 7,
+      "target_cm": 35.0,
+      "samples": 300,
+      "mean_h_cm": 34.057,
+      "rmse_tail_cm": 1.947,
+      "osc_sd_cm": 1.709,
+      "peak_cm": 39.703,
+      "min_cm": 28.521
+    },
+    {
+      "stage": 8,
+      "target_cm": 40.0,
+      "samples": 125,
+      "mean_h_cm": 38.962,
+      "rmse_tail_cm": 1.306,
+      "osc_sd_cm": 0.794,
+      "peak_cm": 40.497,
+      "min_cm": 36.712
+    }
+  ],
+  "rate_hz": 30.0,
+  "dry_run": false,
+  "backend": "lgpio_pwm",
+  "samples": 2226,
+  "detect_rate_pct": 99.19,
+  "safety_stop": "lost_ball",
+  "final_duty": 0.0,
+  "q_tuner_enabled": true,
+  "pid_config": {
+    "kp": 0.036,
+    "ki": 0.0045,
+    "kd": 0.0095,
+    "kw": 1.897480060596558,
+    "ff_offset": 0.0,
+    "launch_duty": 1.0,
+    "launch_unstick_h_cm": 2.597535263477154,
+    "brake_max_target_cm": 17.5,
+    "brake_w_margin": 0.02,
+    "brake_duty": 0.35,
+    "brake_ticks_low": 1,
+    "brake_ticks_mid": 2,
+    "u_min_track": 0.45,
+    "floor_u_min": 0.76,
+    "int_band_cm": 12.0,
+    "int_vmax_cm_s": 8.0,
+    "int_limit": 0.1,
+    "vel_lpf_alpha": 0.55
+  },
+  "metrics": {
+    "overshoot_cm": 35.497,
+    "settling_time_s": "inf",
+    "rmse_ss_cm": 27.415,
+    "osc_sd_cm": 4.662,
+    "steady_err_cm": -27.016,
+    "iae_cm_s": 1219.363,
+    "rise_s": 1.799,
+    "peak_cm": 40.497
+  },
+  "camera_settings": {
+    "rate_hz": 30.0,
+    "frame_period_us": 33333,
+    "exposure_us": 21377,
+    "analogue_gain": 1.1228,
+    "colour_gains": [
+      1.914,
+      2.044
+    ],
+    "sensor_mode": [
+      2304,
+      1296
+    ],
+    "frame_size": [
+      1280,
+      720
+    ]
+  }
+}
