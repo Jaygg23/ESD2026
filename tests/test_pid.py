@@ -66,6 +66,12 @@ def test_battery_thrust_mismatch_robustness():
         assert md["osc_sd_cm"] < 0.3, (
             f"Delay+1 at {target} cm had osc_sd {md['osc_sd_cm']:.3f}"
         )
+    # Fan warmup +5% thrust drift: integral must unwind without overshoot deadlock
+    _, _, _, mw = simulate_closed_loop(20.0, cfg, plant_params, duration_s=14.0, thrust_scale=1.05)
+    assert mw["peak_cm"] < HEIGHT_MAX_CM
+    assert abs(mw["steady_err_cm"]) < 0.5, f"Warmup +5% drift steady err {mw['steady_err_cm']:.3f}"
+    assert mw["settling_time_s"] < 8.5, f"Warmup +5% drift failed to settle: {mw['settling_time_s']}"
+    assert mw["osc_sd_cm"] < 0.3, f"Warmup +5% drift osc_sd {mw['osc_sd_cm']:.3f}"
 
 
 def test_positive_control_gain_clamping():
