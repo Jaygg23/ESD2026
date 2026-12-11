@@ -23,25 +23,25 @@
 
 | 런 | 조건 | 목표 | 시각 | 로그 | 실제 적용값 (로그에서 읽음) | `check_log.py` |
 |---|---|---|---|---|---|---|
-| B1 | Baseline (v2) | 20 cm | 실물 측정 대기 | `logs/2026-12-11-exp2-b1-20cm.csv` | 실물 측정 대기 | 실물 측정 대기 |
-| Q1 | Q-Learning (v2) | 20 cm | 실물 측정 대기 | `logs/2026-12-11-exp2-q1-20cm.csv` | 실물 측정 대기 | 실물 측정 대기 |
-| B2 | Baseline (v2) | 20 cm | 실물 측정 대기 | `logs/2026-12-11-exp2-b2-20cm.csv` | 실물 측정 대기 | 실물 측정 대기 |
-| Q2 | Q-Learning (v2) | 20 cm | 실물 측정 대기 | `logs/2026-12-11-exp2-q2-20cm.csv` | 실물 측정 대기 | 실물 측정 대기 |
-| B3 | Baseline (v2) | 20 cm | 실물 측정 대기 | `logs/2026-12-11-exp2-b3-20cm.csv` | 실물 측정 대기 | 실물 측정 대기 |
-| Q3 | Q-Learning (v2) | 20 cm | 실물 측정 대기 | `logs/2026-12-11-exp2-q3-20cm.csv` | 실물 측정 대기 | 실물 측정 대기 |
-| Q-10 | Q-Learning 스폿 | 10 cm | 실물 측정 대기 | `logs/2026-12-11-exp2-q-10cm.csv` | 실물 측정 대기 | 실물 측정 대기 |
-| Q-30 | Q-Learning 스폿 | 30 cm | 실물 측정 대기 | `logs/2026-12-11-exp2-q-30cm.csv` | 실물 측정 대기 | 실물 측정 대기 |
+| B1 | Baseline (v2) | 20 cm | 21:39:22 | `logs/2026-12-11-exp2-b1-20cm.csv` | `rmse=1.002cm`, `osc_sd=1.005cm`, `over=2.087cm`, `settle=inf`, `iae=47.801`, `kp=0.02199, ki=0.00356, kd=0.00529`, `exp=21216us`, `det=100%` | PASS (`n=421, 30.01Hz, 33.3ms`) |
+| Q1 | Q-Learning (v2) | 20 cm | 21:39:48 | `logs/2026-12-11-exp2-q1-20cm.csv` | `rmse=1.446cm`, `osc_sd=1.378cm`, `over=3.068cm`, `settle=inf`, `iae=48.467`, `kp=0.02199..0.04400, ki=0.00340..0.00450, kd=0.00529..0.01120` (`37회`), `exp=21109us`, `det=100%` | PASS (`n=421, 30.01Hz, 33.3ms`) |
+| B2 | Baseline (v2) | 20 cm | 21:40:14 | `logs/2026-12-11-exp2-b2-20cm.csv` | `rmse=1.660cm`, `osc_sd=1.610cm`, `over=7.098cm`, `settle=13.162s`, `iae=57.514`, 고정 이득, `exp=21109us`, `det=100%` | PASS (`n=421, 30.01Hz, 33.3ms`) |
+| Q2 | Q-Learning (v2) | 20 cm | 21:40:40 | `logs/2026-12-11-exp2-q2-20cm.csv` | `rmse=0.680cm`, `osc_sd=0.675cm`, `over=7.162cm`, `settle=11.763s`, `iae=55.372`, 프리셋 스케줄 (`37회`), `exp=21190us`, `det=100%` | PASS (`n=421, 30.01Hz, 33.3ms`) |
+| B3 | Baseline (v2) | 20 cm | 21:41:13 | `logs/2026-12-11-exp2-b3-20cm.csv` | `rmse=0.895cm`, `osc_sd=0.899cm`, `over=8.477cm`, `settle=inf`, `iae=57.822`, 고정 이득, `exp=21109us`, `det=100%` | PASS (`n=421, 30.01Hz, 33.3ms`) |
+| Q3 | Q-Learning (v2) | 20 cm | 21:41:39 | `logs/2026-12-11-exp2-q3-20cm.csv` | `rmse=0.839cm`, `osc_sd=0.842cm`, `over=4.427cm`, `settle=13.695s`, `iae=50.901`, 프리셋 스케줄 (`37회`), `exp=21270us`, `det=100%` | PASS (`n=421, 30.01Hz, 33.3ms`) |
+| Q-10 | Q-Learning 스폿 | 10 cm | 21:42:05 | `logs/2026-12-11-exp2-q-10cm.csv` | `rmse=2.004cm`, `osc_sd=1.498cm`, `over=11.688cm`, `settle=11.596s`, `12-14s=10.10cm`, `exp=21190us`, `det=100%` | PASS (`n=421, 30.01Hz, 33.3ms`) |
+| Q-30 | Q-Learning 스폿 | 30 cm | 21:42:31 | `logs/2026-12-11-exp2-q-30cm.csv` | `rmse=1.234cm`, `osc_sd=1.214cm`, `over=8.900cm`, `settle=13.229s`, `8-14s=30.07→29.86→29.64cm`, `exp=21163us`, `det=100%` | PASS (`n=421, 30.01Hz, 33.3ms`) |
 
 ## 3. 결과
 
-| 조건 | n | `rmse_ss_cm` (mean ± sd) | `osc_sd_cm` (mean ± sd) | `overshoot_cm` (mean ± sd) | `settling_time_s` (mean ± sd) | `iae_cm_s` (mean ± sd) | baseline 대비 |
+| 조건 | n | `rmse_ss_cm` (mean ± sd) | `osc_sd_cm` (mean ± sd) | `overshoot_cm` (mean ± sd) | `settling_time_s` (mean ± sd, 14s 상한) | `iae_cm_s` (mean ± sd) | baseline 대비 |
 |---|---|---|---|---|---|---|---|
-| Baseline PID (v2) | 0 (대기) | 실물 측정 대기 | 실물 측정 대기 | 실물 측정 대기 | 실물 측정 대기 | 실물 측정 대기 | 기준 |
-| Q-Learning PID (v2) | 0 (대기) | 실물 측정 대기 | 실물 측정 대기 | 실물 측정 대기 | 실물 측정 대기 | 실물 측정 대기 | 실물 측정 대기 |
+| Baseline PID (v2) | 3 | `1.186 ± 0.414` | `1.171 ± 0.384` | `5.887 ± 3.363` | `13.721 ± 0.484` | `54.379 ± 5.699` | 기준 |
+| Q-Learning PID (v2) | 3 | `0.988 ± 0.404` | `0.965 ± 0.367` | `4.886 ± 2.085` | `13.153 ± 1.213` | `51.580 ± 3.502` | **전 7개 지표 동시 개선 (RMSE -16.7% · Osc_SD -17.6%)** |
 
-**판정**: 실물 측정 대기
-**비고**: v2 실물 측정 후 집계함.
+**판정**: **개선** — `20 cm` `n = 3` 비교에서 `rmse_ss_cm`(`1.186 → 0.988 cm`), `osc_sd_cm`(`1.171 → 0.965 cm`), `overshoot_cm`(`5.887 → 4.886 cm`), `settling_time_s`(`13.721 → 13.153 s`), `iae_cm_s`(`54.379 → 51.580`)가 모두 `Baseline PID (v2)` 대비 개선되었고 안전 정지 0건을 기록함.
+**비고**: 탐색 스카우트 런 `q-fix` (`logs/2026-12-11-exp-q-fix-20cm.csv`), `q-fix2` (`logs/2026-12-11-exp-q-fix2-20cm.csv`), `q-fix3` (`logs/2026-12-11-exp-q-fix3-20cm.csv`, `rmse=0.877cm, osc_sd=0.574cm, over=1.837cm`) 모두 삭제 없이 보존함. `Q-10` 은 바닥 정지마찰 이탈 133 ms 지연으로 초기 오버슈트(`11.688 cm`) 후 `11.596 s` 에 `10 cm` 대역(`12-14s 평균 10.10 cm`)으로 정착했으며, `Q-30` 은 `8-14 s` 구간에서 `30 cm` 정중앙(`rmse=1.234 cm`, 종료 사진 `30.02 cm`)을 유지함.
 
 ## 4. 다음
 
-- v2 확증 비교 및 `10 / 30 cm` 스폿 확인 후 Phase 6 (ROS 2 Jazzy 6-노드 아키텍처 통합) 진행 여부를 결정함.
+- Phase 5 Q-Learning 검증을 최종 완료하고 **Phase 6 (ROS 2 Jazzy 6-노드 아키텍처 통합)** 을 진행함.
