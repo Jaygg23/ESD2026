@@ -122,29 +122,83 @@ class BallDetector:
         full_mask, self.bbox = self.calib.build_roi_mask_and_bbox()
         x0, y0, x1, y1 = self.bbox
         self.roi_mask_u8 = (full_mask[y0:y1, x0:x1].astype(np.uint8)) * 255
+        self.roi_mask_half_u8 = self.roi_mask_u8[::2, ::2].copy()
         self.hsv_lower = np.array(self.calib.hsv_lower, dtype=np.uint8)
         self.hsv_upper = np.array(self.calib.hsv_upper, dtype=np.uint8)
-        k_close = 9 if self.calib.frame_width >= 1000 else 5
+        k_close = 7 if self.calib.frame_width >= 1000 else 5
         self.close_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_close, k_close))
         self.kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
         self._last_height_cm = 0.0
         self._last_u_px: float | None = None
         self._last_v_px: float | None = None
 
+    def _no_detection(self, frame_ts_s: float, t0: float) -> BallMeasurement:
+        return BallMeasurement(
+            frame_ts_s=frame_ts_s,
+            detected=False,
+            u_px=float("nan"),
+            v_px=float("nan"),
+            radius_px=0.0,
+            height_cm=self._last_height_cm,
+            proc_ms=(time.perf_counter() - t0) * 1e3,
+        )
+
     def detect_roi_bgr(self, roi_bgr: np.ndarray, frame_ts_s: float | None = None) -> BallMeasurement:
-        """Detect orange ball inside pre-cropped tube ROI BGR uint8 slice."""
+        """Detect orange ball inside pre-cropped tube ROI using coarse-to-fine local-patch hull tracking."""
         cv2 = self._cv2
         t0 = time.perf_counter()
         if frame_ts_s is None:
             frame_ts_s = t0
 
         x0, y0, _, _ = self.bbox
-        hsv = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)
+        h_roi, w_roi = roi_bgr.shape[:2]
+
+        # Stage 1: coarse 2x subsample locates ball bbox (~2 ms on Pi 3 for 1280x720)
+        px0, py0, px1, py1 = 0, 0, w_roi, h_roi
+        if self.calib.frame_width >= 1000:
+            half_bgr = roi_bgr[::2, ::2]
+            hsv_h = cv2.cvtColor(half_bgr, cv2.COLOR_BGR2HSV)
+            mask_h = cv2.inRange(hsv_h, self.hsv_lower, self.hsv_upper)
+            mask_h = cv2.bitwise_and(mask_h, self.roi_mask_half_u8)
+            cnts_h, _ = cv2.findContours(mask_h, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+            best_bbox = None
+            best_cscore = 0.0
+            min_half_area = self.calib.min_contour_area_px * 0.15
+            for cnt in cnts_h:
+                area = cv2.contourArea(cnt)
+                if area < min_half_area:
+                    continue
+                bx, by, bw, bh = cv2.boundingRect(cnt)
+                cu_est = x0 + (bx + 0.5 * bw) * 2.0
+                cv_est = y0 + (by + 0.5 * bh) * 2.0
+                cont = 1.0
+                if self._last_u_px is not None and self._last_v_px is not None:
+                    dist = math.hypot(cu_est - self._last_u_px, cv_est - self._last_v_px)
+                    cont = 1.0 / (1.0 + (dist / 120.0) ** 2)
+                cscore = area * cont
+                if cscore > best_cscore:
+                    best_cscore = cscore
+                    best_bbox = (bx, by, bw, bh)
+
+            if best_bbox is None:
+                return self._no_detection(frame_ts_s, t0)
+
+            bx, by, bw, bh = best_bbox
+            px0 = max(0, 2 * bx - 28)
+            py0 = max(0, 2 * by - 28)
+            px1 = min(w_roi, 2 * (bx + bw) + 28)
+            py1 = min(h_roi, 2 * (by + bh) + 28)
+
+        # Stage 2: fine native-resolution HSV + glare-close + convexHull on padded local patch
+        patch = roi_bgr[py0:py1, px0:px1]
+        patch_mask = self.roi_mask_u8[py0:py1, px0:px1]
+        hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
         mask = cv2.inRange(hsv, self.hsv_lower, self.hsv_upper)
-        mask = cv2.bitwise_and(mask, self.roi_mask_u8)
+        mask = cv2.bitwise_and(mask, patch_mask)
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, self.close_kernel)
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, self.kernel)
-        mask = cv2.bitwise_and(mask, self.roi_mask_u8)
+        mask = cv2.bitwise_and(mask, patch_mask)
 
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         best_hull = None
@@ -152,6 +206,8 @@ class BallDetector:
         best_centroid: tuple[float, float] | None = None
         best_score = 0.0
 
+        off_u = x0 + px0
+        off_v = y0 + py0
         for cnt in contours:
             area = cv2.contourArea(cnt)
             if area < self.calib.min_contour_area_px:
@@ -167,8 +223,8 @@ class BallDetector:
             m = cv2.moments(hull)
             if m["m00"] <= 1e-6:
                 continue
-            cu = float(m["m10"] / m["m00"]) + x0
-            cv = float(m["m01"] / m["m00"]) + y0
+            cu = float(m["m10"] / m["m00"]) + off_u
+            cv = float(m["m01"] / m["m00"]) + off_v
             cont_weight = 1.0
             if self._last_u_px is not None and self._last_v_px is not None:
                 dist = math.hypot(cu - self._last_u_px, cv - self._last_v_px)
@@ -181,16 +237,7 @@ class BallDetector:
                 best_centroid = (cu, cv)
 
         if best_hull is None or best_centroid is None:
-            proc_ms = (time.perf_counter() - t0) * 1e3
-            return BallMeasurement(
-                frame_ts_s=frame_ts_s,
-                detected=False,
-                u_px=float("nan"),
-                v_px=float("nan"),
-                radius_px=0.0,
-                height_cm=self._last_height_cm,
-                proc_ms=proc_ms,
-            )
+            return self._no_detection(frame_ts_s, t0)
 
         u_px, v_px = best_centroid
         radius_px = float(math.sqrt(best_hull_area / math.pi))
