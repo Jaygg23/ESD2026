@@ -395,7 +395,7 @@ def evaluate_policy_replicated(
     target_cm: float = 20.0,
     duration_s: float = 14.0,
     seeds: Sequence[int] = (101, 202, 303, 404, 505),
-    thrust_scales: Sequence[float] = (0.985, 1.000, 1.015, 0.990, 1.010),
+    thrust_scales: Sequence[float] = (0.96, 0.985, 1.00, 1.025, 1.05),
     disturbance_scale: float = 1.0,
 ) -> dict[str, dict[str, float]]:
     """Evaluate controller across n>=3 independent disturbance seeds (AGENTS.md section 4-6)."""
@@ -452,7 +452,7 @@ def train_q_tuner(
         frac = ep / max(1, episodes - 1)
         eps = q_cfg.epsilon_start + frac * (q_cfg.epsilon_end - q_cfg.epsilon_start)
         ref = float(targets[int(rng.integers(0, len(targets)))])
-        t_scale = float(rng.uniform(0.97, 1.03))
+        t_scale = float(rng.uniform(0.95, 1.05))
         extra_d = 1 if float(rng.random()) < 0.35 else 0
         _, ep_rew = simulate_disturbed_episode(
             target_cm=ref,
