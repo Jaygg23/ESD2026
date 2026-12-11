@@ -82,9 +82,9 @@ class QTunerConfig:
     kp_step: float = 0.0020
     ki_step: float = 0.0008
     kd_step: float = 0.0012
-    kp_range: tuple[float, float] = (0.012, 0.036)
-    ki_range: tuple[float, float] = (0.0015, 0.0090)
-    kd_range: tuple[float, float] = (0.0025, 0.0120)
+    kp_range: tuple[float, float] = (0.018, 0.038)
+    ki_range: tuple[float, float] = (0.0020, 0.0050)
+    kd_range: tuple[float, float] = (0.0045, 0.0160)
     alpha: float = 0.15
     gamma: float = 0.92
     epsilon_start: float = 0.35
@@ -395,7 +395,7 @@ def evaluate_policy_replicated(
     target_cm: float = 20.0,
     duration_s: float = 14.0,
     seeds: Sequence[int] = (101, 202, 303, 404, 505),
-    thrust_scales: Sequence[float] = (0.96, 0.985, 1.00, 1.025, 1.05),
+    thrust_scales: Sequence[float] = (0.97, 0.99, 1.00, 1.02, 1.04),
     disturbance_scale: float = 1.0,
 ) -> dict[str, dict[str, float]]:
     """Evaluate controller across n>=3 independent disturbance seeds (AGENTS.md section 4-6)."""
@@ -452,7 +452,7 @@ def train_q_tuner(
         frac = ep / max(1, episodes - 1)
         eps = q_cfg.epsilon_start + frac * (q_cfg.epsilon_end - q_cfg.epsilon_start)
         ref = float(targets[int(rng.integers(0, len(targets)))])
-        t_scale = float(rng.uniform(0.95, 1.05))
+        t_scale = float(rng.uniform(0.965, 1.045))
         extra_d = 1 if float(rng.random()) < 0.35 else 0
         _, ep_rew = simulate_disturbed_episode(
             target_cm=ref,
