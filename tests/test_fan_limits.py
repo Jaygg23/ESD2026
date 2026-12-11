@@ -9,7 +9,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from hw.fan_pwm import FanPWMDriver
-from hw.limits import FAN_MAX_DUTY, FAN_MAX_SLEW_PER_STEP, FAN_MIN_DUTY
+from hw.limits import (
+    FAN_MAX_DUTY,
+    FAN_MAX_SLEW_PER_STEP,
+    FAN_MIN_DUTY,
+    HEIGHT_MAX_CM,
+    HEIGHT_MIN_CM,
+    VALID_SETPOINTS_CM,
+)
 
 
 def test_clamp_and_slew_and_estop():
@@ -32,6 +39,10 @@ def test_clamp_and_slew_and_estop():
     # Emergency stop must immediately drop output to 0.0 bypassing slew limiter
     drv.emergency_stop()
     assert drv.current_duty == 0.0
+
+    # Target setpoint table must sit strictly inside hardware safety height bounds
+    assert HEIGHT_MIN_CM <= min(VALID_SETPOINTS_CM)
+    assert max(VALID_SETPOINTS_CM) <= HEIGHT_MAX_CM
 
     drv.close()
 
