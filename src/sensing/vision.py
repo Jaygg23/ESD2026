@@ -128,9 +128,9 @@ class BallDetector:
         cnts, _ = cv2.findContours(roi_u8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         cv2.drawContours(vis, cnts, -1, (0, 230, 255), 1)
 
-        # Draw centerline and 5 cm ticks
+        # Draw centerline and 5 cm ticks (0..40 cm)
         u_start, v_start = self.calib.height_cm_to_pixel(0.0)
-        u_end, v_end = self.calib.height_cm_to_pixel(30.0)
+        u_end, v_end = self.calib.height_cm_to_pixel(40.0)
         cv2.line(
             vis,
             (int(round(u_start)), int(round(v_start))),
@@ -140,18 +140,19 @@ class BallDetector:
         )
         eh_u, eh_v = self.calib.axis_unit_vec
         perp_u, perp_v = -eh_v, eh_u
-        for cm in range(0, 31, 5):
+        for cm in range(0, 41, 5):
             uc, vc = self.calib.height_cm_to_pixel(float(cm))
             p1 = (int(round(uc - 18 * perp_u)), int(round(vc - 18 * perp_v)))
             p2 = (int(round(uc + 18 * perp_u)), int(round(vc + 18 * perp_v)))
-            cv2.line(vis, p1, p2, (255, 220, 0), 1)
+            cv2.line(vis, p1, p2, (255, 110, 0), 1)
+            cv2.circle(vis, (int(round(uc)), int(round(vc))), 3, (255, 80, 0), -1)
             cv2.putText(
                 vis,
                 f"{cm}cm",
                 (int(round(uc - 14)), int(round(vc - 22))),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.38,
-                (255, 230, 0),
+                (255, 110, 0),
                 1,
                 cv2.LINE_AA,
             )
