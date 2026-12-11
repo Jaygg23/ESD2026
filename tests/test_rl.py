@@ -28,24 +28,33 @@ from src.rl.q_tuner import (
 
 
 def test_gain_bounds_and_positive_control():
-    """Positive control: extreme safety box & actions still obey hw/limits.py bounds."""
+    """Positive control: extreme presets & out-of-range ranges obey hw/limits.py bounds."""
+    extreme_presets = (
+        (5.0, -1.0, 5.0),
+        (0.0, 5.0, -1.0),
+        (0.022, 0.0036, 0.0053),
+        (0.028, 0.0036, 0.0120),
+        (0.033, 0.0036, 0.0115),
+        (0.026, 0.0046, 0.0105),
+        (0.020, 0.0024, 0.0145),
+    )
     extreme_cfg = QTunerConfig(
-        kp_step=0.5,
-        ki_step=0.5,
-        kd_step=0.5,
         kp_range=(0.0, 5.0),
         ki_range=(-1.0, 5.0),
         kd_range=(-1.0, 5.0),
+        presets=extreme_presets,
     )
     tuner = QLearningPIDTuner(config=extreme_cfg)
     assert tuner.config.kp_range == KP_BOUNDS
     assert tuner.config.ki_range == KI_BOUNDS
     assert tuner.config.kd_range == KD_BOUNDS
+    assert tuner.config.presets[0] == (KP_BOUNDS[1], KI_BOUNDS[0], KD_BOUNDS[1])
+    assert tuner.config.presets[1] == (KP_BOUNDS[0], KI_BOUNDS[1], KD_BOUNDS[0])
 
-    kp_up, ki_up, kd_up = tuner.apply_action_to_gains(0.02, 0.005, 0.005, 1)
-    assert kp_up == KP_BOUNDS[1]
-    kp_dn, _, _ = tuner.apply_action_to_gains(0.02, 0.005, 0.005, 2)
-    assert kp_dn == KP_BOUNDS[0]
+    kp_0, ki_0, kd_0 = tuner.apply_action_to_gains(0.022, 0.0036, 0.0053, 0)
+    assert (kp_0, ki_0, kd_0) == (KP_BOUNDS[1], KI_BOUNDS[0], KD_BOUNDS[1])
+    kp_1, ki_1, kd_1 = tuner.apply_action_to_gains(0.022, 0.0036, 0.0053, 1)
+    assert (kp_1, ki_1, kd_1) == (KP_BOUNDS[0], KI_BOUNDS[1], KD_BOUNDS[0])
 
     default_tuner = QLearningPIDTuner()
     for s in range(N_STATES):
