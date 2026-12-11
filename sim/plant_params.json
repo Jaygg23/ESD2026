@@ -1,0 +1,41 @@
+{
+  "h_rest_cm": 2.49,
+  "h_max_cm": 45.0,
+  "tau_up_s": 0.7820777403392785,
+  "tau_down_s": 0.9285953960908119,
+  "delay_ticks": 1,
+  "w_dead": 0.08999008512624279,
+  "air_gamma": 1.2877594317643104,
+  "v_air_max": 596.5630472316265,
+  "height_loss_per_cm": 0.0010661436210553906,
+  "drag_coeff": 0.00472262569606924,
+  "floor_stiction_accel": 253.40323359287152,
+  "sensor_noise_cm": 0.0,
+  "gravity_cm_s2": 981.0,
+  "n_substeps": 6,
+  "fit_metadata": {
+    "fitted_logs": [
+      "C:\\ESD2026\\logs\\2026-12-11-fan-sweep-01.csv",
+      "C:\\ESD2026\\logs\\2026-12-11-fan-sweep-02.csv",
+      "C:\\ESD2026\\logs\\2026-12-11-fan-sweep-03.csv",
+      "C:\\ESD2026\\logs\\2026-12-11-fan-sweep-04.csv"
+    ],
+    "per_log_rmse_cm": {
+      "2026-12-11-fan-sweep-01.csv": 2.027,
+      "2026-12-11-fan-sweep-02.csv": 3.396,
+      "2026-12-11-fan-sweep-03.csv": 0.608,
+      "2026-12-11-fan-sweep-04.csv": 1.923
+    },
+    "mean_rmse_cm": 1.989,
+    "hover_duty_by_cm": {
+      "5": 0.8299,
+      "10": 0.833,
+      "15": 0.8361,
+      "20": 0.8392,
+      "25": 0.8424,
+      "30": 0.8456,
+      "35": 0.8488,
+      "40": 0.8521
+    }
+  }
+}
