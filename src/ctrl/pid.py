@@ -343,7 +343,7 @@ class BallLevitationController:
         p_term = cfg.kp * err_p
         d_term = -cfg.kd * v_p
 
-        u_lo = cfg.floor_u_min if (h_p < 7.5 and v_p < 0.0) else cfg.u_min_track
+        u_lo = cfg.floor_u_min if (h_p < 8.5 and v_p < 0.0) else cfg.u_min_track
         allow_int = (
             abs(err_meas) <= cfg.int_band_cm
             and abs(v_p) <= cfg.int_vmax_cm_s

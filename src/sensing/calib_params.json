@@ -5,10 +5,10 @@
   "ball_diameter_cm": 4.0,
   "u0_px": 1210.39,
   "v0_px": 305.74,
-  "u_top_px": 201.97,
-  "v_top_px": 332.76,
+  "u_top_px": 259.51,
+  "v_top_px": 331.22,
   "px_per_cm": 23.78,
-  "homography_s_to_h": [0.026843781655, 0.0, -0.0003202],
+  "homography_s_to_h": [0.026683210705274202, 0.0, -0.0003849202539258412],
   "crop_uv_bounds": [196, 78, 1280, 552],
   "tube_half_width_px": 88.0,
   "s_min_px": -40.0,
@@ -17,6 +17,6 @@
   "hsv_upper": [26, 255, 255],
   "min_contour_area_px": 880.0,
   "lens_position": 2.6,
-  "calibrated_at": "2026-12-11 22:15",
-  "notes": "Measured against white-board 5..40 cm ruler ticks on fixed perpendicular IMX708 2304x1296 full-FOV -> 1280x720 HD frame with floor-anchored 3D tube-axis parallax correction and strict white-board crop ROI [196, 78, 1280, 552]."
+  "calibrated_at": "2026-12-11 20:02",
+  "notes": "Measured against white-board 5..40 cm ruler ticks on fixed perpendicular IMX708 2304x1296 full-FOV -> 1280x720 HD frame with 1D projective homography and strict white-board crop ROI [196, 78, 1280, 552]."
 }

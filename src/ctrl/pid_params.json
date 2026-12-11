@@ -12,7 +12,7 @@
   "brake_ticks_low": 1,
   "brake_ticks_mid": 2,
   "u_min_track": 0.45,
-  "floor_u_min": 0.76,
+  "floor_u_min": 0.805,
   "int_band_cm": 12.0,
   "int_vmax_cm_s": 8.0,
   "int_limit": 0.1,
