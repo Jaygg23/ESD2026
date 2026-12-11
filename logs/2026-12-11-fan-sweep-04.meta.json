@@ -1,0 +1,68 @@
+{
+  "profile": [
+    0.0,
+    1.0,
+    0.84,
+    0.81,
+    0.78,
+    0.75,
+    0.0
+  ],
+  "steps": [
+    [
+      0.0,
+      0.5
+    ],
+    [
+      1.0,
+      3.0
+    ],
+    [
+      0.84,
+      2.5
+    ],
+    [
+      0.81,
+      2.5
+    ],
+    [
+      0.78,
+      2.5
+    ],
+    [
+      0.75,
+      2.0
+    ],
+    [
+      0.0,
+      1.5
+    ]
+  ],
+  "step_s": null,
+  "kick_until_cm": 5.0,
+  "kick_exit_tick": 72,
+  "rate_hz": 30.0,
+  "dry_run": false,
+  "backend": "lgpio_pwm",
+  "samples": 132,
+  "safety_stop": "over_height",
+  "final_duty": 0.0,
+  "camera_settings": {
+    "rate_hz": 30.0,
+    "frame_period_us": 33333,
+    "exposure_us": 20976,
+    "analogue_gain": 1.1228,
+    "colour_gains": [
+      1.9167,
+      2.047
+    ],
+    "sensor_mode": [
+      2304,
+      1296
+    ],
+    "frame_size": [
+      1280,
+      720
+    ]
+  }
+}
