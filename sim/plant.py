@@ -104,16 +104,26 @@ class BallLevitationPlant:
         self._delay_buf = deque([self.w_fan] * max(1, p.delay_ticks + 1))
         return self.h_cm
 
+    def _duty_for_air_velocity(self, v_req_cm_s: float, height_cm: float) -> float:
+        """Invert steady airflow curve for desired vertical air velocity at height_cm."""
+        p = self.params
+        h_atten = max(0.2, 1.0 - p.height_loss_per_cm * max(0.0, height_cm - p.h_rest_cm))
+        eff_ratio = max(0.0, min(1.0, v_req_cm_s / max(1e-6, p.v_air_max * h_atten)))
+        norm_w = eff_ratio ** (1.0 / max(0.2, p.air_gamma))
+        w_eq = p.w_dead + (1.0 - p.w_dead) * norm_w
+        return max(0.0, min(1.0, w_eq))
+
     def hover_duty_for_height(self, height_cm: float) -> float:
         """Return equilibrium steady-state fan duty u_ff that sustains h = height_cm."""
         p = self.params
         v_req = math.sqrt(p.gravity_cm_s2 / max(1e-6, p.drag_coeff))
-        h_atten = max(0.2, 1.0 - p.height_loss_per_cm * max(0.0, height_cm - p.h_rest_cm))
-        eff_ratio = v_req / max(1e-6, p.v_air_max * h_atten)
-        eff_ratio = max(0.0, min(1.0, eff_ratio))
-        norm_w = eff_ratio ** (1.0 / max(0.2, p.air_gamma))
-        w_eq = p.w_dead + (1.0 - p.w_dead) * norm_w
-        return max(0.0, min(1.0, w_eq))
+        return self._duty_for_air_velocity(v_req, height_cm)
+
+    def unstick_duty(self) -> float:
+        """Return minimum steady fan duty required to overcome gravity + floor stiction."""
+        p = self.params
+        v_req = math.sqrt((p.gravity_cm_s2 + p.floor_stiction_accel) / max(1e-6, p.drag_coeff))
+        return self._duty_for_air_velocity(v_req, p.h_rest_cm)
 
     def step(self, requested_duty: float, dt: float = 1.0 / 30.0) -> float:
         """Advance plant by dt seconds and return (optionally noisy) height_cm."""
@@ -222,14 +232,14 @@ def fit_plant_to_csvs(
     # Fit parameter vector theta:
     # [tau_up_s, tau_down_s, w_dead, air_gamma, v_air_max, height_loss_per_cm, drag_coeff, floor_stiction_accel]
     bounds = np.array([
-        [0.25, 1.50],     # tau_up_s
-        [0.25, 1.80],     # tau_down_s
+        [0.15, 1.30],     # tau_up_s
+        [0.15, 1.50],     # tau_down_s
         [0.05, 0.35],     # w_dead
         [1.00, 2.20],     # air_gamma
-        [520.0, 900.0],   # v_air_max
-        [0.0005, 0.012],  # height_loss_per_cm
+        [520.0, 950.0],   # v_air_max
+        [0.0, 0.0006],    # height_loss_per_cm (real 10-30cm hover duty is nearly flat)
         [0.0020, 0.0080], # drag_coeff
-        [50.0, 500.0],    # floor_stiction_accel
+        [180.0, 550.0],   # floor_stiction_accel
     ], dtype=np.float64)
 
     def vec_to_params(vec: np.ndarray, delay_ticks: int) -> PlantParams:
@@ -255,13 +265,15 @@ def fit_plant_to_csvs(
         p = vec_to_params(vec, delay_ticks)
         rmses: dict[str, float] = {}
         losses = []
-        # Mild equilibrium prior so hover duty at h=20cm stays realistic near ~0.79..0.82
-        u_hov_20 = BallLevitationPlant(p).hover_duty_for_height(20.0)
+        # Equilibrium prior across 10..30 cm matching directly measured real hover duty ~[0.802..0.814]
+        pl = BallLevitationPlant(p)
         eq_pen = 0.0
-        if u_hov_20 < 0.76:
-            eq_pen = 200.0 * (0.76 - u_hov_20) ** 2
-        elif u_hov_20 > 0.83:
-            eq_pen = 200.0 * (u_hov_20 - 0.83) ** 2
+        for h_chk in (10.0, 30.0):
+            uh = pl.hover_duty_for_height(h_chk)
+            if uh < 0.802:
+                eq_pen += 1000.0 * (0.802 - uh) ** 2
+            elif uh > 0.814:
+                eq_pen += 1000.0 * (uh - 0.814) ** 2
 
         for name, duties, heights, w0, h0 in segments:
             # Exclude final over_height cutoff tick where applied_duty jumped to 0.0 identically at trigger
@@ -313,23 +325,23 @@ def fit_plant_to_csvs(
 
     rng = np.random.default_rng(seed)
     priors = [
-        np.array([0.75, 0.75, 0.15, 1.40, 660.0, 0.0025, 0.0040, 260.0]),
-        np.array([0.65, 0.90, 0.20, 1.50, 700.0, 0.0035, 0.0038, 300.0]),
-        np.array([0.85, 0.60, 0.12, 1.25, 620.0, 0.0018, 0.0045, 220.0]),
+        np.array([0.65, 0.65, 0.10, 1.30, 620.0, 0.0002, 0.0046, 290.0]),
+        np.array([0.50, 0.80, 0.15, 1.40, 660.0, 0.0005, 0.0043, 330.0]),
+        np.array([0.75, 0.55, 0.12, 1.20, 600.0, 0.0001, 0.0050, 260.0]),
     ]
 
     best_vec = priors[0]
-    best_delay = 1
+    best_delay = 3
     best_score = float("inf")
 
-    for delay in (1, 2, 0):
+    for delay in (3, 4, 5, 6):
         cands = list(priors)
-        for _ in range(90):
+        for _ in range(45):
             cands.append(rng.uniform(bounds[:, 0], bounds[:, 1]))
         scored = [(eval_loss(c, delay)[0], c) for c in cands]
         scored.sort(key=lambda t: t[0])
-        for _, seed_vec in scored[:3]:
-            opt_vec, opt_val = nelder_mead(seed_vec, delay, max_iter=280)
+        for _, seed_vec in scored[:2]:
+            opt_vec, opt_val = nelder_mead(seed_vec, delay, max_iter=240)
             if opt_val < best_score:
                 best_score = opt_val
                 best_vec = opt_vec
