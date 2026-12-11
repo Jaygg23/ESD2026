@@ -60,6 +60,17 @@ class PIDConfig:
     int_vmax_cm_s: float = 8.0
     int_limit: float = 0.10
     vel_lpf_alpha: float = 0.55
+    # v3 hold-control options (defaults keep the legacy behaviour: glide/down-damp/cushion all off)
+    glide_rate_cm_s: float = 0.0
+    glide_tau_s: float = 0.55
+    glide_tau_high_s: float = 0.90
+    glide_min_target_cm: float = 12.0
+    down_scale: float = 1.0
+    down_max: float = 0.032
+    down_err_band_cm: float = 3.5
+    cushion_h_cm: float = 0.0
+    cushion_v_cm_s: float = -1.5
+    cushion_margin: float = 0.008
 
     def clamped(self) -> PIDConfig:
         kp_c, _ = clamp(self.kp, KP_BOUNDS[0], KP_BOUNDS[1], "kp")
@@ -84,6 +95,16 @@ class PIDConfig:
             int_vmax_cm_s=float(max(0.5, min(50.0, self.int_vmax_cm_s))),
             int_limit=float(max(0.01, min(0.20, self.int_limit))),
             vel_lpf_alpha=float(max(0.05, min(1.0, self.vel_lpf_alpha))),
+            glide_rate_cm_s=float(max(0.0, min(40.0, self.glide_rate_cm_s))),
+            glide_tau_s=float(max(0.1, min(3.0, self.glide_tau_s))),
+            glide_tau_high_s=float(max(0.1, min(3.0, self.glide_tau_high_s))),
+            glide_min_target_cm=float(max(0.0, min(40.0, self.glide_min_target_cm))),
+            down_scale=float(max(0.1, min(1.0, self.down_scale))),
+            down_max=float(max(0.005, min(0.20, self.down_max))),
+            down_err_band_cm=float(max(0.0, min(10.0, self.down_err_band_cm))),
+            cushion_h_cm=float(max(0.0, min(8.0, self.cushion_h_cm))),
+            cushion_v_cm_s=float(max(-20.0, min(0.0, self.cushion_v_cm_s))),
+            cushion_margin=float(max(0.0, min(0.10, self.cushion_margin))),
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -112,7 +133,33 @@ def load_pid_config(path: Path | str = DEFAULT_PID_PARAMS_PATH) -> PIDConfig:
         int_vmax_cm_s=float(d.get("int_vmax_cm_s", 8.0)),
         int_limit=float(d.get("int_limit", 0.10)),
         vel_lpf_alpha=float(d.get("vel_lpf_alpha", 0.55)),
+        glide_rate_cm_s=float(d.get("glide_rate_cm_s", 0.0)),
+        glide_tau_s=float(d.get("glide_tau_s", 0.55)),
+        glide_tau_high_s=float(d.get("glide_tau_high_s", 0.90)),
+        glide_min_target_cm=float(d.get("glide_min_target_cm", 12.0)),
+        down_scale=float(d.get("down_scale", 1.0)),
+        down_max=float(d.get("down_max", 0.032)),
+        down_err_band_cm=float(d.get("down_err_band_cm", 3.5)),
+        cushion_h_cm=float(d.get("cushion_h_cm", 0.0)),
+        cushion_v_cm_s=float(d.get("cushion_v_cm_s", -1.5)),
+        cushion_margin=float(d.get("cushion_margin", 0.008)),
     ).clamped()
+
+
+_BIAS_CACHE: dict[str, dict[int, float]] = {}
+
+
+def setpoint_bias_cm(target_cm: float, path: Path | str = DEFAULT_PID_PARAMS_PATH) -> float:
+    """Per-setpoint visual bias [cm] added to the control reference only (logged ref_cm stays the nominal target)."""
+    key = str(path)
+    if key not in _BIAS_CACHE:
+        try:
+            with open(path, encoding="utf-8") as f:
+                raw = json.load(f).get("setpoint_bias_cm", {})
+            _BIAS_CACHE[key] = {int(round(float(k))): float(v) for k, v in raw.items()}
+        except (OSError, ValueError):
+            _BIAS_CACHE[key] = {}
+    return float(_BIAS_CACHE[key].get(int(round(float(target_cm))), 0.0))
 
 
 def save_pid_config(
@@ -160,6 +207,8 @@ class BallLevitationController:
         self._seated_ticks = 0
         self._last_u_raw = 0.0
         self._last_clipped = False
+        self._ref_traj: float | None = None
+        self._ref_was_launch = True
 
     def reset(self, w_init: float = 0.0) -> None:
         w0 = float(max(0.0, min(1.0, w_init)))
@@ -174,6 +223,32 @@ class BallLevitationController:
         self._seated_ticks = 0
         self._last_u_raw = 0.0
         self._last_clipped = False
+        self._ref_traj = None
+        self._ref_was_launch = True
+
+    def _shape_reference(self, ref_target: float, h_cm: float, dt: float) -> float:
+        """Glide the internal reference toward ref_target after liftoff (avoids overshoot and later sag)."""
+        cfg = self.config
+        if cfg.glide_rate_cm_s <= 0.0 or ref_target <= cfg.glide_min_target_cm:
+            self._ref_traj = None
+            self._ref_was_launch = True
+            return ref_target
+        if self._phase == "launch":
+            self._ref_traj = min(ref_target, max(h_cm + 2.0, 8.0))
+            self._ref_was_launch = True
+            return self._ref_traj
+        if self._ref_traj is None:
+            self._ref_traj = min(ref_target, max(h_cm + 1.5, 8.0))
+            self._ref_was_launch = False
+        elif self._ref_was_launch:
+            self._ref_traj = min(ref_target, max(h_cm + 1.5, 8.0))
+            self._ref_was_launch = False
+        tau = cfg.glide_tau_high_s if ref_target >= 35.0 else cfg.glide_tau_s
+        diff = ref_target - self._ref_traj
+        step_lim = cfg.glide_rate_cm_s * dt
+        raw = diff * (dt / max(1e-3, tau)) if abs(diff) < 8.0 else math.copysign(step_lim, diff)
+        self._ref_traj += max(-step_lim, min(step_lim, raw))
+        return self._ref_traj
 
     def set_gains(self, kp: float, ki: float, kd: float, kw: float | None = None) -> tuple[bool, bool, bool]:
         """Update PID gains dynamically while enforcing hw/limits.py gain bounds."""
@@ -241,7 +316,8 @@ class BallLevitationController:
     ) -> ControlStep:
         """Compute next PWM duty command [0.0, 1.0] using Smith-Predictor state."""
         cfg = self.config
-        ref_cm, _ = clamp(float(target_cm), HEIGHT_MIN_CM, HEIGHT_MAX_CM, "target_cm")
+        ref_target, _ = clamp(float(target_cm), HEIGHT_MIN_CM, HEIGHT_MAX_CM, "target_cm")
+        ref_cm = self._shape_reference(ref_target, float(h_est_cm), dt)
         err_meas = ref_cm - float(h_est_cm)
 
         if not self._vel_init:
@@ -343,7 +419,11 @@ class BallLevitationController:
         p_term = cfg.kp * err_p
         d_term = -cfg.kd * v_p
 
-        u_lo = cfg.floor_u_min if (h_p < 8.5 and v_p < 0.0) else cfg.u_min_track
+        cushion_on = cfg.cushion_h_cm > 0.0
+        if cushion_on:
+            u_lo = cfg.u_min_track
+        else:
+            u_lo = cfg.floor_u_min if (h_p < 8.5 and v_p < 0.0) else cfg.u_min_track
         allow_int = (
             abs(err_meas) <= cfg.int_band_cm
             and abs(v_p) <= cfg.int_vmax_cm_s
@@ -359,7 +439,22 @@ class BallLevitationController:
         i_term = self._integral
         u_eq = u_ff + i_term
         w_term = -cfg.kw * (w_p - u_eq)
-        u_raw = u_eq + p_term + d_term + w_term
+        du = p_term + d_term + w_term
+        if (
+            cfg.down_scale < 1.0
+            and self._ref_traj is not None
+            and du < 0.0
+            and (ref_target - float(h_est_cm)) >= -cfg.down_err_band_cm
+        ):
+            du = max(-cfg.down_max, du * cfg.down_scale)
+        u_raw = u_eq + du
+        if (
+            cushion_on
+            and float(h_est_cm) < cfg.cushion_h_cm
+            and self._vel_filt < cfg.cushion_v_cm_s
+            and ref_target >= 4.5
+        ):
+            u_lo = min(FAN_MAX_DUTY, u_eq + cfg.cushion_margin)
         u_cmd, was_clipped = clamp(u_raw, u_lo, FAN_MAX_DUTY, "pid_duty")
         self._last_u_raw = u_raw
         self._last_clipped = was_clipped
