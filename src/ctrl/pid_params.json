@@ -1,0 +1,98 @@
+{
+  "kp": 0.029601051857176545,
+  "ki": 0.019209416150697146,
+  "kd": 0.012786792022368227,
+  "kw": 3.513873328517533,
+  "ff_offset": 0.0,
+  "launch_duty": 1.0,
+  "launch_unstick_h_cm": 2.725895015874393,
+  "brake_max_target_cm": 12.5,
+  "brake_w_margin": 0.045,
+  "int_band_cm": 8.0,
+  "int_limit": 0.08,
+  "vel_lpf_alpha": 1.0,
+  "tune_metadata": {
+    "nominal_5_to_40cm": {
+      "5": {
+        "overshoot_cm": 1.995,
+        "settling_time_s": 3.267,
+        "rmse_ss_cm": 0.003,
+        "osc_sd_cm": 0.002,
+        "steady_err_cm": 0.002,
+        "iae_cm_s": 8.029,
+        "rise_s": 2.533,
+        "peak_cm": 6.995
+      },
+      "10": {
+        "overshoot_cm": 1.333,
+        "settling_time_s": 2.967,
+        "rmse_ss_cm": 0.005,
+        "osc_sd_cm": 0.005,
+        "steady_err_cm": -0.001,
+        "iae_cm_s": 20.963,
+        "rise_s": 3.0,
+        "peak_cm": 11.333
+      },
+      "15": {
+        "overshoot_cm": 1.226,
+        "settling_time_s": 3.033,
+        "rmse_ss_cm": 0.002,
+        "osc_sd_cm": 0.002,
+        "steady_err_cm": -0.0,
+        "iae_cm_s": 30.223,
+        "rise_s": 2.4,
+        "peak_cm": 16.226
+      },
+      "20": {
+        "overshoot_cm": 1.237,
+        "settling_time_s": 3.1,
+        "rmse_ss_cm": 0.006,
+        "osc_sd_cm": 0.006,
+        "steady_err_cm": -0.002,
+        "iae_cm_s": 43.569,
+        "rise_s": 2.533,
+        "peak_cm": 21.237
+      },
+      "25": {
+        "overshoot_cm": 1.302,
+        "settling_time_s": 3.2,
+        "rmse_ss_cm": 0.009,
+        "osc_sd_cm": 0.009,
+        "steady_err_cm": -0.003,
+        "iae_cm_s": 56.911,
+        "rise_s": 3.133,
+        "peak_cm": 26.302
+      },
+      "30": {
+        "overshoot_cm": 1.413,
+        "settling_time_s": 3.267,
+        "rmse_ss_cm": 0.013,
+        "osc_sd_cm": 0.012,
+        "steady_err_cm": -0.005,
+        "iae_cm_s": 70.439,
+        "rise_s": 3.167,
+        "peak_cm": 31.413
+      },
+      "35": {
+        "overshoot_cm": 1.468,
+        "settling_time_s": 3.333,
+        "rmse_ss_cm": 0.016,
+        "osc_sd_cm": 0.015,
+        "steady_err_cm": -0.007,
+        "iae_cm_s": 84.125,
+        "rise_s": 3.233,
+        "peak_cm": 36.468
+      },
+      "40": {
+        "overshoot_cm": 1.5,
+        "settling_time_s": 3.4,
+        "rmse_ss_cm": 0.02,
+        "osc_sd_cm": 0.018,
+        "steady_err_cm": -0.009,
+        "iae_cm_s": 97.98,
+        "rise_s": 3.267,
+        "peak_cm": 41.5
+      }
+    }
+  }
+}
