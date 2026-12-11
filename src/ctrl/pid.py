@@ -9,6 +9,7 @@ Follows AGENTS.md sections 3-2 & 8-D:
 from __future__ import annotations
 
 import argparse
+from collections import deque
 from dataclasses import asdict, dataclass
 import json
 import math
@@ -41,18 +42,24 @@ DEFAULT_PID_PARAMS_PATH = Path(__file__).resolve().parent / "pid_params.json"
 
 @dataclass(frozen=True)
 class PIDConfig:
-    kp: float = 0.034
-    ki: float = 0.022
-    kd: float = 0.013
-    kw: float = 4.20
+    kp: float = 0.0125
+    ki: float = 0.0030
+    kd: float = 0.0028
+    kw: float = 1.80
     ff_offset: float = 0.0
     launch_duty: float = 1.0
-    launch_unstick_h_cm: float = 2.75
-    brake_max_target_cm: float = 12.5
-    brake_w_margin: float = 0.045
-    int_band_cm: float = 8.0
-    int_limit: float = 0.08
-    vel_lpf_alpha: float = 1.0
+    launch_unstick_h_cm: float = 2.68
+    brake_max_target_cm: float = 17.5
+    brake_w_margin: float = 0.02
+    brake_duty: float = 0.35
+    brake_ticks_low: int = 4
+    brake_ticks_mid: int = 2
+    u_min_track: float = 0.45
+    floor_u_min: float = 0.70
+    int_band_cm: float = 12.0
+    int_vmax_cm_s: float = 8.0
+    int_limit: float = 0.10
+    vel_lpf_alpha: float = 0.55
 
     def clamped(self) -> PIDConfig:
         kp_c, _ = clamp(self.kp, KP_BOUNDS[0], KP_BOUNDS[1], "kp")
@@ -68,7 +75,13 @@ class PIDConfig:
             launch_unstick_h_cm=float(max(2.54, min(6.0, self.launch_unstick_h_cm))),
             brake_max_target_cm=float(max(0.0, min(40.0, self.brake_max_target_cm))),
             brake_w_margin=float(max(0.0, min(0.20, self.brake_w_margin))),
-            int_band_cm=float(max(1.0, min(20.0, self.int_band_cm))),
+            brake_duty=float(max(0.05, min(FAN_MAX_DUTY, self.brake_duty))),
+            brake_ticks_low=int(max(0, min(15, int(round(self.brake_ticks_low))))),
+            brake_ticks_mid=int(max(0, min(15, int(round(self.brake_ticks_mid))))),
+            u_min_track=float(max(0.05, min(0.75, self.u_min_track))),
+            floor_u_min=float(max(0.05, min(0.90, self.floor_u_min))),
+            int_band_cm=float(max(1.0, min(25.0, self.int_band_cm))),
+            int_vmax_cm_s=float(max(0.5, min(50.0, self.int_vmax_cm_s))),
             int_limit=float(max(0.01, min(0.20, self.int_limit))),
             vel_lpf_alpha=float(max(0.05, min(1.0, self.vel_lpf_alpha))),
         )
@@ -84,15 +97,21 @@ def load_pid_config(path: Path | str = DEFAULT_PID_PARAMS_PATH) -> PIDConfig:
         kp=float(d["kp"]),
         ki=float(d["ki"]),
         kd=float(d["kd"]),
-        kw=float(d.get("kw", 4.2)),
+        kw=float(d.get("kw", 1.80)),
         ff_offset=float(d.get("ff_offset", 0.0)),
         launch_duty=float(d.get("launch_duty", 1.0)),
-        launch_unstick_h_cm=float(d.get("launch_unstick_h_cm", 2.75)),
-        brake_max_target_cm=float(d.get("brake_max_target_cm", 12.5)),
-        brake_w_margin=float(d.get("brake_w_margin", 0.045)),
-        int_band_cm=float(d.get("int_band_cm", 8.0)),
-        int_limit=float(d.get("int_limit", 0.08)),
-        vel_lpf_alpha=float(d.get("vel_lpf_alpha", 1.0)),
+        launch_unstick_h_cm=float(d.get("launch_unstick_h_cm", 2.68)),
+        brake_max_target_cm=float(d.get("brake_max_target_cm", 17.5)),
+        brake_w_margin=float(d.get("brake_w_margin", 0.02)),
+        brake_duty=float(d.get("brake_duty", 0.35)),
+        brake_ticks_low=int(d.get("brake_ticks_low", 4)),
+        brake_ticks_mid=int(d.get("brake_ticks_mid", 2)),
+        u_min_track=float(d.get("u_min_track", 0.45)),
+        floor_u_min=float(d.get("floor_u_min", 0.70)),
+        int_band_cm=float(d.get("int_band_cm", 12.0)),
+        int_vmax_cm_s=float(d.get("int_vmax_cm_s", 8.0)),
+        int_limit=float(d.get("int_limit", 0.10)),
+        vel_lpf_alpha=float(d.get("vel_lpf_alpha", 0.55)),
     ).clamped()
 
 
@@ -124,27 +143,34 @@ class ControlStep:
 
 
 class BallLevitationController:
-    """Feedforward + internal airflow observer + anti-windup PID controller."""
+    """Feedforward + Smith-Predictor FIFO delay observer + anti-windup PID controller."""
 
     def __init__(self, config: PIDConfig | None = None, plant_params: PlantParams | None = None):
         self.config = (config or PIDConfig()).clamped()
         self.plant_params = plant_params or load_plant_params()
         self._plant_model = BallLevitationPlant(self.plant_params)
         self.w_hat = 0.0
+        self._u_pipe: deque[float] = deque([0.0] * max(1, self.plant_params.delay_ticks + 1))
         self._integral = 0.0
         self._vel_filt = 0.0
         self._vel_init = False
         self._phase = "launch"
+        self._brake_rem = 0
+        self._launch_creep_s = 0.0
         self._seated_ticks = 0
         self._last_u_raw = 0.0
         self._last_clipped = False
 
     def reset(self, w_init: float = 0.0) -> None:
-        self.w_hat = float(max(0.0, min(1.0, w_init)))
+        w0 = float(max(0.0, min(1.0, w_init)))
+        self.w_hat = w0
+        self._u_pipe = deque([w0] * max(1, self.plant_params.delay_ticks + 1))
         self._integral = 0.0
         self._vel_filt = 0.0
         self._vel_init = False
         self._phase = "launch"
+        self._brake_rem = 0
+        self._launch_creep_s = 0.0
         self._seated_ticks = 0
         self._last_u_raw = 0.0
         self._last_clipped = False
@@ -161,13 +187,50 @@ class BallLevitationController:
         return kp_clip, ki_clip, kd_clip
 
     def notify_applied_duty(self, applied_duty: float, dt: float = 1.0 / 30.0) -> float:
-        """Advance internal fan-state observer w_hat using actual slew-limited duty."""
+        """Advance Smith-Predictor FIFO pipeline and delayed fan-state observer w_hat."""
         u = float(max(0.0, min(1.0, applied_duty)))
-        tau = self.plant_params.tau_up_s if u > self.w_hat else self.plant_params.tau_down_s
+        self._u_pipe.append(u)
+        u_eff = self._u_pipe.popleft()
+        tau = self.plant_params.tau_up_s if u_eff > self.w_hat else self.plant_params.tau_down_s
         tau = max(1e-3, tau)
-        self.w_hat += (dt / tau) * (u - self.w_hat)
+        self.w_hat += (dt / tau) * (u_eff - self.w_hat)
         self.w_hat = float(max(0.0, min(1.0, self.w_hat)))
         return self.w_hat
+
+    def _predict_ahead(self, h0: float, v0: float, dt: float = 1.0 / 30.0) -> tuple[float, float, float]:
+        """Roll state (h, v, w) forward across in-flight delayed commands (Smith Predictor)."""
+        p = self.plant_params
+        h = float(h0)
+        v = float(v0)
+        w = float(self.w_hat)
+        denom_w = max(1e-4, 1.0 - p.w_dead)
+        n_sub = 2
+        dt_sub = dt / n_sub
+        for u_eff in self._u_pipe:
+            for _ in range(n_sub):
+                tau = p.tau_up_s if u_eff > w else p.tau_down_s
+                w += (dt_sub / max(1e-3, tau)) * (u_eff - w)
+                w = max(0.0, min(1.0, w))
+                # Shift airflow evaluation by learned equilibrium offset so steady prediction stays unbiased
+                w_eff = max(0.0, min(1.0, w - self._integral))
+                w_drive = max(0.0, w_eff - p.w_dead) / denom_w
+                h_atten = max(0.2, 1.0 - p.height_loss_per_cm * max(0.0, h - p.h_rest_cm))
+                v_air = p.v_air_max * (w_drive ** p.air_gamma) * h_atten
+                rel_v = v_air - v
+                accel = p.drag_coeff * rel_v * abs(rel_v) - p.gravity_cm_s2
+                if h <= p.h_rest_cm + 0.15 and v <= 0.0:
+                    accel -= p.floor_stiction_accel
+                v += accel * dt_sub
+                h += v * dt_sub
+                if h <= p.h_rest_cm:
+                    h = p.h_rest_cm
+                    if v < 0.0:
+                        v = 0.0
+                elif h >= p.h_max_cm:
+                    h = p.h_max_cm
+                    if v > 0.0:
+                        v = 0.0
+        return h, v, w
 
     def update(
         self,
@@ -176,10 +239,10 @@ class BallLevitationController:
         v_est_cm_s: float,
         dt: float = 1.0 / 30.0,
     ) -> ControlStep:
-        """Compute next PWM duty command [0.0, 1.0] for given state estimate."""
+        """Compute next PWM duty command [0.0, 1.0] using Smith-Predictor state."""
         cfg = self.config
         ref_cm, _ = clamp(float(target_cm), HEIGHT_MIN_CM, HEIGHT_MAX_CM, "target_cm")
-        err_cm = ref_cm - float(h_est_cm)
+        err_meas = ref_cm - float(h_est_cm)
 
         if not self._vel_init:
             self._vel_filt = float(v_est_cm_s)
@@ -189,44 +252,62 @@ class BallLevitationController:
             self._vel_filt = a * float(v_est_cm_s) + (1.0 - a) * self._vel_filt
 
         u_ff = self._plant_model.hover_duty_for_height(ref_cm) + cfg.ff_offset
+        w_unstick = self._plant_model.unstick_duty()
+        h_p, v_p, w_p = self._predict_ahead(float(h_est_cm), self._vel_filt, dt=dt)
 
-        # Phase transitions: launch (overcome stiction) -> optional catch-brake -> track
+        # Phase transitions: launch (overcome stiction) -> optional soft slew-brake -> track
         h_lift = max(0.0, ref_cm - self.plant_params.h_rest_cm)
-        eff_unstick_h = min(cfg.launch_unstick_h_cm, self.plant_params.h_rest_cm + 0.08 + 0.03 * h_lift)
+        eff_unstick_h = min(cfg.launch_unstick_h_cm, self.plant_params.h_rest_cm + 0.05 + 0.008 * h_lift)
 
         if ref_cm <= self.plant_params.h_rest_cm + 0.5:
             self._phase = "track"
         elif self._phase == "launch":
-            if h_est_cm >= eff_unstick_h or self._vel_filt >= 1.5:
-                self._phase = "brake" if ref_cm <= cfg.brake_max_target_cm else "track"
+            if h_est_cm >= eff_unstick_h or self._vel_filt >= 1.0:
+                if ref_cm <= 12.5 and cfg.brake_ticks_low > 0:
+                    self._phase = "brake"
+                    self._brake_rem = cfg.brake_ticks_low
+                elif ref_cm <= cfg.brake_max_target_cm and cfg.brake_ticks_mid > 0:
+                    self._phase = "brake"
+                    self._brake_rem = cfg.brake_ticks_mid
+                else:
+                    self._phase = "track"
                 self._seated_ticks = 0
+                self._launch_creep_s = 0.0
         elif self._phase == "brake":
-            margin = cfg.brake_w_margin + 0.003 * max(0.0, ref_cm - 5.0)
-            if self.w_hat <= u_ff + margin or self._vel_filt <= -1.0:
+            if self._brake_rem <= 0 or v_p <= 0.0:
                 self._phase = "track"
         elif self._phase == "track":
             if (
                 ref_cm > eff_unstick_h + 0.5
-                and h_est_cm <= self.plant_params.h_rest_cm + 0.25
+                and h_est_cm <= self.plant_params.h_rest_cm + 0.20
                 and abs(self._vel_filt) < 1.0
             ):
                 self._seated_ticks += 1
                 if self._seated_ticks >= 25:
                     self._phase = "launch"
                     self._seated_ticks = 0
+                    self._launch_creep_s = 0.0
             else:
                 self._seated_ticks = 0
 
         if self._phase == "launch":
-            stage2_duty = min(cfg.launch_duty, 0.905 + 0.010 * h_lift)
-            raw_launch = cfg.launch_duty if self.w_hat < 0.85 else stage2_duty
+            if w_p < (w_unstick - 0.015):
+                raw_launch = cfg.launch_duty
+                self._launch_creep_s = 0.0
+            else:
+                if self.w_hat >= (w_unstick - 0.005):
+                    self._launch_creep_s += dt
+                raw_launch = min(
+                    cfg.launch_duty,
+                    w_unstick + 0.004 + 0.0015 * h_lift + 0.04 * self._launch_creep_s,
+                )
             u_cmd, was_clipped = clamp(raw_launch, FAN_MIN_DUTY, FAN_MAX_DUTY, "launch_duty")
             self._last_u_raw = raw_launch
             self._last_clipped = was_clipped
             return ControlStep(
                 u_cmd=u_cmd,
                 was_clipped=was_clipped,
-                err_cm=err_cm,
+                err_cm=err_meas,
                 p_term=0.0,
                 i_term=self._integral,
                 d_term=0.0,
@@ -237,12 +318,15 @@ class BallLevitationController:
             )
 
         if self._phase == "brake":
-            self._last_u_raw = 0.0
-            self._last_clipped = False
+            self._brake_rem -= 1
+            raw_brake = cfg.brake_duty
+            u_cmd, was_clipped = clamp(raw_brake, FAN_MIN_DUTY, FAN_MAX_DUTY, "brake_duty")
+            self._last_u_raw = raw_brake
+            self._last_clipped = was_clipped
             return ControlStep(
-                u_cmd=0.0,
-                was_clipped=False,
-                err_cm=err_cm,
+                u_cmd=u_cmd,
+                was_clipped=was_clipped,
+                err_cm=err_meas,
                 p_term=0.0,
                 i_term=self._integral,
                 d_term=0.0,
@@ -252,29 +336,38 @@ class BallLevitationController:
                 w_hat=self.w_hat,
             )
 
-        # Airborne closed-loop feedback with conditional anti-windup
-        p_term = cfg.kp * err_cm
-        d_term = -cfg.kd * self._vel_filt
-        w_term = -cfg.kw * (self.w_hat - u_ff)
+        # Airborne closed-loop feedback on Smith-predicted (h_p, v_p, w_p)
+        err_p = ref_cm - h_p
+        p_term = cfg.kp * err_p
+        d_term = -cfg.kd * v_p
 
-        if abs(err_cm) <= cfg.int_band_cm and cfg.ki > 0.0:
-            sat_high = self._last_clipped and (self._last_u_raw >= FAN_MAX_DUTY) and (err_cm > 0.0)
-            sat_low = self._last_clipped and (self._last_u_raw <= FAN_MIN_DUTY) and (err_cm < 0.0)
+        u_eq_prev = u_ff + self._integral
+        u_lo = cfg.floor_u_min if (h_p < 7.5 and v_p < 0.0) else cfg.u_min_track
+        allow_int = (
+            abs(err_meas) <= cfg.int_band_cm
+            and abs(v_p) <= cfg.int_vmax_cm_s
+            and (err_meas >= -4.5 or abs(w_p - u_eq_prev) <= 0.025)
+        )
+        if allow_int and cfg.ki > 0.0:
+            sat_high = self._last_clipped and (self._last_u_raw >= FAN_MAX_DUTY) and (err_meas > 0.0)
+            sat_low = self._last_clipped and (self._last_u_raw <= u_lo) and (err_meas < 0.0)
             if not (sat_high or sat_low):
                 self._integral = float(
-                    max(-cfg.int_limit, min(cfg.int_limit, self._integral + cfg.ki * err_cm * dt))
+                    max(-cfg.int_limit, min(cfg.int_limit, self._integral + cfg.ki * err_meas * dt))
                 )
 
         i_term = self._integral
-        u_raw = u_ff + p_term + i_term + d_term + w_term
-        u_cmd, was_clipped = clamp(u_raw, FAN_MIN_DUTY, FAN_MAX_DUTY, "pid_duty")
+        u_eq = u_ff + i_term
+        w_term = -cfg.kw * (w_p - u_eq)
+        u_raw = u_eq + p_term + d_term + w_term
+        u_cmd, was_clipped = clamp(u_raw, u_lo, FAN_MAX_DUTY, "pid_duty")
         self._last_u_raw = u_raw
         self._last_clipped = was_clipped
 
         return ControlStep(
             u_cmd=u_cmd,
             was_clipped=was_clipped,
-            err_cm=err_cm,
+            err_cm=err_meas,
             p_term=p_term,
             i_term=i_term,
             d_term=d_term,
@@ -365,12 +458,14 @@ def simulate_closed_loop(
     duration_s: float = 12.0,
     rate_hz: float = 30.0,
     thrust_scale: float = 1.0,
+    extra_delay_ticks: int = 0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, float]]:
     """Run closed-loop simulation using exact FanPWMDriver slew limit and BallLevitationPlant."""
     p_sim = PlantParams(
         **{
             **plant_params.to_dict(),
             "v_air_max": plant_params.v_air_max * thrust_scale,
+            "delay_ticks": max(0, plant_params.delay_ticks + int(extra_delay_ticks)),
             "sensor_noise_cm": 0.0,
         }
     )
@@ -420,11 +515,11 @@ def simulate_closed_loop(
 def tune_pid_on_sim(plant_params: PlantParams, seed: int = 42) -> tuple[PIDConfig, dict[str, dict[str, float]]]:
     """Search for one-shot damped (kp, ki, kd, kw, launch_unstick_h_cm) across 5..40 cm."""
     bounds = np.array([
-        [0.020, 0.048],         # kp
-        [0.012, KI_BOUNDS[1]],  # ki
-        [0.008, 0.020],         # kd
-        [2.50, 4.80],           # kw
-        [2.60, 3.00],           # launch_unstick_h_cm
+        [0.008, 0.022],         # kp
+        [0.0018, 0.0055],       # ki
+        [0.0018, 0.0055],       # kd
+        [1.20, 2.80],           # kw
+        [2.56, 2.80],           # launch_unstick_h_cm
     ], dtype=np.float64)
 
     targets = list(VALID_SETPOINTS_CM)
@@ -436,39 +531,63 @@ def tune_pid_on_sim(plant_params: PlantParams, seed: int = 42) -> tuple[PIDConfi
             ki=float(v[1]),
             kd=float(v[2]),
             kw=float(v[3]),
-            ff_offset=0.0,
-            launch_duty=1.0,
             launch_unstick_h_cm=float(v[4]),
-            brake_max_target_cm=12.5,
-            brake_w_margin=0.045,
-            int_band_cm=8.0,
-            int_limit=0.08,
-            vel_lpf_alpha=1.0,
         ).clamped()
+
+    robust_cases = [
+        (0.97, 0, 0.6),
+        (1.03, 0, 0.6),
+        (1.00, 1, 0.6),
+    ]
 
     def eval_cost(vec: np.ndarray) -> float:
         cfg = vec_to_cfg(vec)
         total = 0.0
-        for scale in (1.0, 0.97, 1.03):
-            weight = 1.0 if scale == 1.0 else 0.5
-            for ref in targets:
-                _, _, _, m = simulate_closed_loop(float(ref), cfg, plant_params, duration_s=11.0, thrust_scale=scale)
-                st = m["settling_time_s"] if math.isfinite(m["settling_time_s"]) else 16.0
-                over_pen = (
-                    4.5 * m["overshoot_cm"]
-                    + 18.0 * max(0.0, m["overshoot_cm"] - 2.0)
-                    + (100.0 if m["peak_cm"] >= HEIGHT_MAX_CM else 0.0)
+        for ref in targets:
+            _, _, _, m = simulate_closed_loop(float(ref), cfg, plant_params, duration_s=12.0, thrust_scale=1.0)
+            st = m["settling_time_s"] if math.isfinite(m["settling_time_s"]) else 16.0
+            over_excess = max(0.0, m["overshoot_cm"] - 2.0) if ref >= 15 else max(0.0, m["peak_cm"] - 15.5)
+            over_pen = (
+                2.5 * m["overshoot_cm"]
+                + 25.0 * over_excess
+                + (120.0 if m["peak_cm"] >= HEIGHT_MAX_CM else 0.0)
+            )
+            total += (
+                over_pen
+                + 1.6 * st
+                + 22.0 * m["rmse_ss_cm"]
+                + 28.0 * m["osc_sd_cm"]
+                + 0.15 * m["iae_cm_s"]
+            )
+        for scale, extra_delay, weight in robust_cases:
+            for ref in (10, 20, 30):
+                _, _, _, m = simulate_closed_loop(
+                    float(ref),
+                    cfg,
+                    plant_params,
+                    duration_s=14.0,
+                    thrust_scale=scale,
+                    extra_delay_ticks=extra_delay,
                 )
-                cost_r = over_pen + 1.4 * st + 20.0 * m["rmse_ss_cm"] + 0.15 * m["iae_cm_s"]
-                total += weight * cost_r
+                st = m["settling_time_s"] if math.isfinite(m["settling_time_s"]) else 18.0
+                over_excess = max(0.0, m["overshoot_cm"] - 2.5) if ref >= 15 else max(0.0, m["peak_cm"] - 17.0)
+                total += weight * (
+                    2.0 * m["overshoot_cm"]
+                    + 20.0 * over_excess
+                    + (100.0 if m["peak_cm"] >= HEIGHT_MAX_CM else 0.0)
+                    + 1.4 * st
+                    + 22.0 * m["rmse_ss_cm"]
+                    + 28.0 * m["osc_sd_cm"]
+                    + 0.15 * m["iae_cm_s"]
+                )
         return float(total)
 
     rng = np.random.default_rng(seed)
     priors = [
-        np.array([0.034, 0.022, 0.013, 4.20, 2.75]),
-        np.array([0.030, 0.020, 0.012, 3.60, 2.70]),
-        np.array([0.038, 0.024, 0.014, 4.50, 2.80]),
-        np.array([0.028, 0.018, 0.011, 3.20, 2.75]),
+        np.array([0.0125, 0.0030, 0.0028, 1.80, 2.68]),
+        np.array([0.0138, 0.0028, 0.0030, 2.20, 2.68]),
+        np.array([0.0115, 0.0025, 0.0026, 1.60, 2.66]),
+        np.array([0.0150, 0.0032, 0.0034, 2.40, 2.70]),
     ]
     cands = list(priors)
     for _ in range(36):
