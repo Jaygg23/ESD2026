@@ -9,6 +9,7 @@ def __getattr__(name: str) -> Any:
     if name in {
         "ACTIONS",
         "DEFAULT_Q_TABLE_PATH",
+        "GAIN_PRESETS",
         "N_ACTIONS",
         "N_STATES",
         "QLearningPIDTuner",

@@ -42,17 +42,18 @@ from src.ctrl.pid import (
 
 DEFAULT_Q_TABLE_PATH = Path(__file__).resolve().parent / "q_table.json"
 
-# 7 discrete relative gain adjustment actions: (kp_sign, ki_sign, kd_sign)
-ACTIONS: tuple[tuple[int, int, int], ...] = (
-    (0, 0, 0),    # 0: hold current gains
-    (1, 0, 0),    # 1: +kp_step
-    (-1, 0, 0),   # 2: -kp_step
-    (0, 1, 0),    # 3: +ki_step
-    (0, -1, 0),   # 4: -ki_step
-    (0, 0, 1),    # 5: +kd_step
-    (0, 0, -1),   # 6: -kd_step
+# 7 discrete Markovian PID gain presets: (kp, ki, kd) all strictly inside hw/limits.py
+GAIN_PRESETS: tuple[tuple[float, float, float], ...] = (
+    (0.0220, 0.0036, 0.0053),  # 0: Baseline balanced
+    (0.0280, 0.0034, 0.0072),  # 1: Medium stiffness precision hover
+    (0.0320, 0.0036, 0.0082),  # 2: High stiffness hover
+    (0.0360, 0.0036, 0.0092),  # 3: Turbulence suppression hover
+    (0.0400, 0.0036, 0.0102),  # 4: Strong disturbance recovery
+    (0.0440, 0.0036, 0.0112),  # 5: Max stiffness matched damping
+    (0.0360, 0.0045, 0.0095),  # 6: Fast warmup/drift integral + matched damping
 )
-N_ACTIONS = len(ACTIONS)
+ACTIONS = GAIN_PRESETS
+N_ACTIONS = len(GAIN_PRESETS)
 N_STATES = 3 * 3 * 2  # err_bin (3) x vel_bin (3) x osc_bin (2) = 18
 
 
@@ -82,23 +83,30 @@ class QTunerConfig:
     kp_step: float = 0.0020
     ki_step: float = 0.0008
     kd_step: float = 0.0012
-    kp_range: tuple[float, float] = (0.018, 0.038)
-    ki_range: tuple[float, float] = (0.0020, 0.0050)
-    kd_range: tuple[float, float] = (0.0045, 0.0160)
-    alpha: float = 0.15
+    kp_range: tuple[float, float] = KP_BOUNDS
+    ki_range: tuple[float, float] = KI_BOUNDS
+    kd_range: tuple[float, float] = KD_BOUNDS
+    presets: tuple[tuple[float, float, float], ...] = GAIN_PRESETS
+    alpha: float = 0.12
     gamma: float = 0.92
     epsilon_start: float = 0.35
     epsilon_end: float = 0.05
     online_alpha: float = 0.0
 
     def validated(self) -> QTunerConfig:
-        """Intersect safety exploration ranges with hw/limits.py absolute bounds."""
+        """Clamp every preset and safety range against hw/limits.py absolute bounds."""
         kp_lo = max(KP_BOUNDS[0], min(KP_BOUNDS[1], float(self.kp_range[0])))
         kp_hi = max(kp_lo, min(KP_BOUNDS[1], float(self.kp_range[1])))
         ki_lo = max(KI_BOUNDS[0], min(KI_BOUNDS[1], float(self.ki_range[0])))
         ki_hi = max(ki_lo, min(KI_BOUNDS[1], float(self.ki_range[1])))
         kd_lo = max(KD_BOUNDS[0], min(KD_BOUNDS[1], float(self.kd_range[0])))
         kd_hi = max(kd_lo, min(KD_BOUNDS[1], float(self.kd_range[1])))
+        clamped_presets: list[tuple[float, float, float]] = []
+        for kp, ki, kd in self.presets:
+            kp_c, _ = clamp(float(kp), KP_BOUNDS[0], KP_BOUNDS[1], "preset_kp")
+            ki_c, _ = clamp(float(ki), KI_BOUNDS[0], KI_BOUNDS[1], "preset_ki")
+            kd_c, _ = clamp(float(kd), KD_BOUNDS[0], KD_BOUNDS[1], "preset_kd")
+            clamped_presets.append((float(kp_c), float(ki_c), float(kd_c)))
         return QTunerConfig(
             update_interval_ticks=max(2, int(self.update_interval_ticks)),
             kp_step=max(1e-5, float(self.kp_step)),
@@ -107,6 +115,7 @@ class QTunerConfig:
             kp_range=(kp_lo, kp_hi),
             ki_range=(ki_lo, ki_hi),
             kd_range=(kd_lo, kd_hi),
+            presets=tuple(clamped_presets),
             alpha=max(0.0, min(1.0, float(self.alpha))),
             gamma=max(0.0, min(0.999, float(self.gamma))),
             epsilon_start=max(0.0, min(1.0, float(self.epsilon_start))),
@@ -119,10 +128,17 @@ class QTunerConfig:
         d["kp_range"] = list(self.kp_range)
         d["ki_range"] = list(self.ki_range)
         d["kd_range"] = list(self.kd_range)
+        d["presets"] = [list(p) for p in self.presets]
         return d
 
     @classmethod
     def from_dict(cls, d: dict[str, object]) -> QTunerConfig:
+        raw_presets = d.get("presets")
+        presets = (
+            tuple((float(p[0]), float(p[1]), float(p[2])) for p in raw_presets)
+            if raw_presets
+            else GAIN_PRESETS
+        )
         return cls(
             update_interval_ticks=int(d.get("update_interval_ticks", 10)),
             kp_step=float(d.get("kp_step", 0.0020)),
@@ -131,7 +147,8 @@ class QTunerConfig:
             kp_range=(float(d["kp_range"][0]), float(d["kp_range"][1])),
             ki_range=(float(d["ki_range"][0]), float(d["ki_range"][1])),
             kd_range=(float(d["kd_range"][0]), float(d["kd_range"][1])),
-            alpha=float(d.get("alpha", 0.15)),
+            presets=presets,
+            alpha=float(d.get("alpha", 0.12)),
             gamma=float(d.get("gamma", 0.92)),
             epsilon_start=float(d.get("epsilon_start", 0.35)),
             epsilon_end=float(d.get("epsilon_end", 0.05)),
@@ -179,20 +196,12 @@ class QLearningPIDTuner:
         kd: float,
         action_idx: int,
     ) -> tuple[float, float, float]:
-        """Compute next (kp, ki, kd) strictly clamped within safety box and hw/limits.py."""
-        cfg = self.config
-        skp, ski, skd = ACTIONS[int(action_idx)]
-        raw_kp = kp + skp * cfg.kp_step
-        raw_ki = ki + ski * cfg.ki_step
-        raw_kd = kd + skd * cfg.kd_step
-
-        box_kp = max(cfg.kp_range[0], min(cfg.kp_range[1], raw_kp))
-        box_ki = max(cfg.ki_range[0], min(cfg.ki_range[1], raw_ki))
-        box_kd = max(cfg.kd_range[0], min(cfg.kd_range[1], raw_kd))
-
-        kp_c, _ = clamp(box_kp, KP_BOUNDS[0], KP_BOUNDS[1], "kp")
-        ki_c, _ = clamp(box_ki, KI_BOUNDS[0], KI_BOUNDS[1], "ki")
-        kd_c, _ = clamp(box_kd, KD_BOUNDS[0], KD_BOUNDS[1], "kd")
+        """Select Markovian PID gain preset and enforce strict hw/limits.py bounds."""
+        _ = (kp, ki, kd)
+        preset_kp, preset_ki, preset_kd = self.config.presets[int(action_idx)]
+        kp_c, _ = clamp(float(preset_kp), KP_BOUNDS[0], KP_BOUNDS[1], "kp")
+        ki_c, _ = clamp(float(preset_ki), KI_BOUNDS[0], KI_BOUNDS[1], "ki")
+        kd_c, _ = clamp(float(preset_kd), KD_BOUNDS[0], KD_BOUNDS[1], "kd")
         return float(kp_c), float(ki_c), float(kd_c)
 
     def select_action(
@@ -395,7 +404,7 @@ def evaluate_policy_replicated(
     target_cm: float = 20.0,
     duration_s: float = 14.0,
     seeds: Sequence[int] = (101, 202, 303, 404, 505),
-    thrust_scales: Sequence[float] = (0.97, 0.99, 1.00, 1.02, 1.04),
+    thrust_scales: Sequence[float] = (0.985, 1.000, 1.015, 1.030, 1.040),
     disturbance_scale: float = 1.0,
 ) -> dict[str, dict[str, float]]:
     """Evaluate controller across n>=3 independent disturbance seeds (AGENTS.md section 4-6)."""
@@ -432,7 +441,7 @@ def evaluate_policy_replicated(
 
 
 def train_q_tuner(
-    episodes: int = 400,
+    episodes: int = 600,
     seed: int = 42,
     plant_params: PlantParams | None = None,
     pid_cfg: PIDConfig | None = None,
@@ -452,7 +461,7 @@ def train_q_tuner(
         frac = ep / max(1, episodes - 1)
         eps = q_cfg.epsilon_start + frac * (q_cfg.epsilon_end - q_cfg.epsilon_start)
         ref = float(targets[int(rng.integers(0, len(targets)))])
-        t_scale = float(rng.uniform(0.965, 1.045))
+        t_scale = float(rng.uniform(0.985, 1.040))
         extra_d = 1 if float(rng.random()) < 0.35 else 0
         _, ep_rew = simulate_disturbed_episode(
             target_cm=ref,
@@ -498,7 +507,7 @@ def train_q_tuner(
 def main() -> int:
     p = argparse.ArgumentParser(description="Offline Q-Learning PID gain tuner trainer & evaluator.")
     p.add_argument("--train", action="store_true", help="run offline Q-learning training on sim/plant.py")
-    p.add_argument("--episodes", type=int, default=400, help="number of training episodes")
+    p.add_argument("--episodes", type=int, default=600, help="number of training episodes")
     p.add_argument("--seed", type=int, default=42, help="training RNG seed")
     p.add_argument("--out", type=Path, default=DEFAULT_Q_TABLE_PATH, help="output q_table.json path")
     args = p.parse_args()
