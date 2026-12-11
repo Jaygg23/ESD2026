@@ -29,29 +29,30 @@ def test_full_range_sweep_and_roundtrip():
 def test_positive_control_background_rejection():
     """Positive control: pixels outside white-board crop or outside tube must be rejected."""
     cal = load_calibration()
+    assert (cal.frame_width, cal.frame_height) == (1280, 720)
     assert cal.is_inside_tube(cal.u0_px, cal.v0_px) is True
     for h_cm in (5.0, 15.0, 25.0, 40.0):
         uh, vh = cal.height_cm_to_pixel(h_cm)
         assert cal.is_inside_tube(uh, vh) is True
 
-    # Outside user's white-board crop [98, 39, 640, 276]
-    assert cal.is_inside_tube(97.0, 160.0) is False
-    assert cal.is_inside_tube(300.0, 38.0) is False
-    assert cal.is_inside_tube(300.0, 276.0) is False
+    # Outside user's white-board crop [196, 78, 1280, 552]
+    assert cal.is_inside_tube(195.0, 320.0) is False
+    assert cal.is_inside_tube(600.0, 77.0) is False
+    assert cal.is_inside_tube(600.0, 552.0) is False
 
     # Inside white-board crop vertically/laterally but outside acrylic tube cylinder (e.g., ruler digits)
-    assert cal.is_inside_tube(300.0, 60.0) is False
-    assert cal.is_inside_tube(635.0, 80.0) is False
-    assert cal.is_inside_tube(315.0, 330.0) is False
+    assert cal.is_inside_tube(600.0, 120.0) is False
+    assert cal.is_inside_tube(1270.0, 160.0) is False
+    assert cal.is_inside_tube(630.0, 660.0) is False
 
     mask, bbox = cal.build_roi_mask_and_bbox()
-    assert mask.shape == (360, 640)
+    assert mask.shape == (720, 1280)
     assert bool(mask[int(round(cal.v0_px)), int(round(cal.u0_px))]) is True
-    assert bool(mask[160, 97]) is False
-    assert bool(mask[38, 300]) is False
-    assert bool(mask[276, 300]) is False
-    assert bool(mask[60, 300]) is False
-    assert bbox[0] >= 98 and bbox[1] >= 39 and bbox[2] <= 640 and bbox[3] <= 276
+    assert bool(mask[320, 195]) is False
+    assert bool(mask[77, 600]) is False
+    assert bool(mask[552, 600]) is False
+    assert bool(mask[120, 600]) is False
+    assert bbox[0] >= 196 and bbox[1] >= 78 and bbox[2] <= 1280 and bbox[3] <= 552
 
 
 if __name__ == "__main__":
