@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,8 +37,82 @@ class BallMeasurement:
     proc_ms: float
 
 
+class HeightStateEstimator:
+    """30 Hz alpha-beta position/velocity tracker with jump-glitch outlier rejection."""
+
+    def __init__(
+        self,
+        alpha: float = 0.55,
+        beta: float = 0.18,
+        max_jump_cm: float = 6.5,
+        dt_default: float = 1.0 / 30.0,
+        max_consecutive_rejects: int = 3,
+    ):
+        self.alpha = float(alpha)
+        self.beta = float(beta)
+        self.max_jump_cm = float(max_jump_cm)
+        self.dt_default = float(dt_default)
+        self.max_consecutive_rejects = int(max_consecutive_rejects)
+        self.h_cm = 0.0
+        self.v_cm_s = 0.0
+        self._initialized = False
+        self._consec_rejects = 0
+
+    def reset(self, h_cm: float | None = None, v_cm_s: float = 0.0) -> None:
+        self._consec_rejects = 0
+        self.v_cm_s = float(v_cm_s)
+        if h_cm is None:
+            self.h_cm = 0.0
+            self._initialized = False
+        else:
+            self.h_cm = float(h_cm)
+            self._initialized = True
+
+    def update(
+        self,
+        h_meas_cm: float,
+        detected: bool,
+        dt: float | None = None,
+    ) -> tuple[float, float, bool]:
+        """Advance state and return (h_est_cm, v_est_cm_s, rejected_outlier)."""
+        step_dt = self.dt_default if (dt is None or dt <= 1e-6) else float(dt)
+
+        if not self._initialized:
+            if detected and math.isfinite(h_meas_cm):
+                self.h_cm = float(h_meas_cm)
+                self.v_cm_s = 0.0
+                self._initialized = True
+            return self.h_cm, self.v_cm_s, False
+
+        h_pred = self.h_cm + self.v_cm_s * step_dt
+        v_pred = self.v_cm_s
+
+        if not detected or not math.isfinite(h_meas_cm):
+            self.h_cm = h_pred
+            self.v_cm_s = v_pred * 0.9
+            return self.h_cm, self.v_cm_s, False
+
+        innov = float(h_meas_cm) - h_pred
+        if abs(innov) > self.max_jump_cm:
+            if self._consec_rejects < self.max_consecutive_rejects - 1:
+                self._consec_rejects += 1
+                self.h_cm = h_pred
+                self.v_cm_s = v_pred * 0.95
+                return self.h_cm, self.v_cm_s, True
+            # Re-lock after consecutive large jumps so tracker never diverges permanently
+            self._consec_rejects = 0
+            self.h_cm = float(h_meas_cm)
+            self.v_cm_s = 0.0
+            return self.h_cm, self.v_cm_s, False
+
+        self._consec_rejects = 0
+        self.h_cm = h_pred + self.alpha * innov
+        self.v_cm_s = v_pred + (self.beta / step_dt) * innov
+        return self.h_cm, self.v_cm_s, False
+
+
 class BallDetector:
-    """OpenCV HSV + tube-cylinder ROI contour detector."""
+    """OpenCV HSV + tube-cylinder ROI convex-hull contour detector."""
 
     def __init__(self, calib: TubeCalibration | None = None):
         import cv2
@@ -49,33 +124,63 @@ class BallDetector:
         self.roi_mask_u8 = (full_mask[y0:y1, x0:x1].astype(np.uint8)) * 255
         self.hsv_lower = np.array(self.calib.hsv_lower, dtype=np.uint8)
         self.hsv_upper = np.array(self.calib.hsv_upper, dtype=np.uint8)
+        k_close = 9 if self.calib.frame_width >= 1000 else 5
+        self.close_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_close, k_close))
         self.kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
         self._last_height_cm = 0.0
+        self._last_u_px: float | None = None
+        self._last_v_px: float | None = None
 
-    def detect_bgr(self, frame_bgr: np.ndarray, frame_ts_s: float | None = None) -> BallMeasurement:
-        """Detect orange ball inside tube ROI from a 640x360 BGR uint8 frame."""
+    def detect_roi_bgr(self, roi_bgr: np.ndarray, frame_ts_s: float | None = None) -> BallMeasurement:
+        """Detect orange ball inside pre-cropped tube ROI BGR uint8 slice."""
         cv2 = self._cv2
         t0 = time.perf_counter()
         if frame_ts_s is None:
             frame_ts_s = t0
 
-        x0, y0, x1, y1 = self.bbox
-        crop = frame_bgr[y0:y1, x0:x1]
-        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        x0, y0, _, _ = self.bbox
+        hsv = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)
         mask = cv2.inRange(hsv, self.hsv_lower, self.hsv_upper)
         mask = cv2.bitwise_and(mask, self.roi_mask_u8)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, self.close_kernel)
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, self.kernel)
+        mask = cv2.bitwise_and(mask, self.roi_mask_u8)
 
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        best_cnt = None
-        best_area = 0.0
+        best_hull = None
+        best_hull_area = 0.0
+        best_centroid: tuple[float, float] | None = None
+        best_score = 0.0
+
         for cnt in contours:
             area = cv2.contourArea(cnt)
-            if area >= self.calib.min_contour_area_px and area > best_area:
-                best_area = area
-                best_cnt = cnt
+            if area < self.calib.min_contour_area_px:
+                continue
+            hull = cv2.convexHull(cnt)
+            hull_area = float(cv2.contourArea(hull))
+            perim = float(cv2.arcLength(hull, True))
+            if perim <= 1e-6:
+                continue
+            circ = min(1.0, (4.0 * math.pi * hull_area) / (perim * perim))
+            if circ < 0.35:
+                continue
+            m = cv2.moments(hull)
+            if m["m00"] <= 1e-6:
+                continue
+            cu = float(m["m10"] / m["m00"]) + x0
+            cv = float(m["m01"] / m["m00"]) + y0
+            cont_weight = 1.0
+            if self._last_u_px is not None and self._last_v_px is not None:
+                dist = math.hypot(cu - self._last_u_px, cv - self._last_v_px)
+                cont_weight = 1.0 / (1.0 + (dist / 120.0) ** 2)
+            score = hull_area * circ * cont_weight
+            if score > best_score:
+                best_score = score
+                best_hull = hull
+                best_hull_area = hull_area
+                best_centroid = (cu, cv)
 
-        if best_cnt is None:
+        if best_hull is None or best_centroid is None:
             proc_ms = (time.perf_counter() - t0) * 1e3
             return BallMeasurement(
                 frame_ts_s=frame_ts_s,
@@ -87,24 +192,12 @@ class BallDetector:
                 proc_ms=proc_ms,
             )
 
-        m = cv2.moments(best_cnt)
-        if m["m00"] <= 1e-6:
-            proc_ms = (time.perf_counter() - t0) * 1e3
-            return BallMeasurement(
-                frame_ts_s=frame_ts_s,
-                detected=False,
-                u_px=float("nan"),
-                v_px=float("nan"),
-                radius_px=0.0,
-                height_cm=self._last_height_cm,
-                proc_ms=proc_ms,
-            )
-
-        u_px = float(m["m10"] / m["m00"]) + x0
-        v_px = float(m["m01"] / m["m00"]) + y0
-        radius_px = float(np.sqrt(best_area / np.pi))
+        u_px, v_px = best_centroid
+        radius_px = float(math.sqrt(best_hull_area / math.pi))
         height_cm = self.calib.pixel_to_height_cm(u_px, v_px)
         self._last_height_cm = height_cm
+        self._last_u_px = u_px
+        self._last_v_px = v_px
         proc_ms = (time.perf_counter() - t0) * 1e3
 
         return BallMeasurement(
@@ -116,6 +209,11 @@ class BallDetector:
             height_cm=height_cm,
             proc_ms=proc_ms,
         )
+
+    def detect_bgr(self, frame_bgr: np.ndarray, frame_ts_s: float | None = None) -> BallMeasurement:
+        """Detect orange ball inside tube ROI from a full BGR uint8 frame."""
+        x0, y0, x1, y1 = self.bbox
+        return self.detect_roi_bgr(frame_bgr[y0:y1, x0:x1], frame_ts_s=frame_ts_s)
 
     def draw_overlay(self, frame_bgr: np.ndarray, meas: BallMeasurement) -> np.ndarray:
         """Draw tilted tube ROI boundary, cm ruler ticks (0..40cm), and detected ball."""
@@ -263,6 +361,20 @@ class PiCameraStream:
         finally:
             req.release()
 
+    def read_bgr_roi(self, bbox: tuple[int, int, int, int]) -> tuple[np.ndarray, float]:
+        """Capture ONLY the tube ROI slice (avoids full HD 2.76 MB memcpy at 30 Hz)."""
+        x0, y0, x1, y1 = bbox
+        req = self.picam2.capture_request()
+        try:
+            arr = req.make_array("main")
+            roi = arr[y0:y1, x0:x1].copy()
+            meta = req.get_metadata()
+            ts_ns = meta.get("SensorTimestamp")
+            ts_s = (ts_ns * 1e-9) if ts_ns is not None else time.monotonic()
+            return roi, ts_s
+        finally:
+            req.release()
+
     def close(self) -> None:
         try:
             self.picam2.stop()
@@ -290,20 +402,21 @@ def run_static_sensor_log(duration_s: float, rate_hz: float, out_csv: Path, prev
 
     total_ticks = int(round(duration_s * rate_hz)) + 1
     rows: list[dict[str, object]] = []
-    preview_sample: tuple[np.ndarray, BallMeasurement] | None = None
 
     try:
-        # Warm up 5 frames so pipeline timestamps are steady
-        for _ in range(5):
-            cam.read_bgr()
+        # Warm up 5 frames + OpenCV kernel/caches before tick 0
+        for warm_i in range(5):
+            warm_roi, _ = cam.read_bgr_roi(detector.bbox)
+            if warm_i >= 3:
+                detector.detect_roi_bgr(warm_roi, frame_ts_s=0.0)
 
         t_origin = None
         for tick in range(total_ticks):
-            frame_bgr, sensor_ts = cam.read_bgr()
+            roi_bgr, sensor_ts = cam.read_bgr_roi(detector.bbox)
             if t_origin is None:
                 t_origin = sensor_ts
             rel_t = sensor_ts - t_origin
-            meas = detector.detect_bgr(frame_bgr, frame_ts_s=rel_t)
+            meas = detector.detect_roi_bgr(roi_bgr, frame_ts_s=rel_t)
 
             rows.append(
                 {
@@ -324,15 +437,14 @@ def run_static_sensor_log(duration_s: float, rate_hz: float, out_csv: Path, prev
                 }
             )
 
-            if preview_path is not None and preview_sample is None and tick == min(10, total_ticks - 1):
-                preview_sample = (frame_bgr, meas)
+        if preview_path is not None:
+            full_bgr, _ = cam.read_bgr()
+            full_meas = detector.detect_bgr(full_bgr, frame_ts_s=0.0)
+            preview_path.parent.mkdir(parents=True, exist_ok=True)
+            overlay = detector.draw_overlay(full_bgr, full_meas)
+            cv2.imwrite(str(preview_path), overlay)
     finally:
         cam.close()
-
-    if preview_path is not None and preview_sample is not None:
-        preview_path.parent.mkdir(parents=True, exist_ok=True)
-        overlay = detector.draw_overlay(preview_sample[0], preview_sample[1])
-        cv2.imwrite(str(preview_path), overlay)
 
     fieldnames = [
         "t",
