@@ -78,6 +78,7 @@ def run_closed_loop(
     plant_params: PlantParams | None = None,
     dry_run: bool = False,
     sensor_fn: Callable[[int, float, float], VisionSample] | None = None,
+    q_tuner: object | None = None,
 ) -> dict[str, object]:
     """Execute fixed-rate 30 Hz closed-loop ball levitation control and log metrics."""
     if rate_hz <= 0 or duration_s <= 0:
@@ -94,6 +95,8 @@ def run_closed_loop(
     driver = FanPWMDriver(gpio_bcm=FAN_GPIO_BCM, freq_hz=FAN_PWM_FREQ_HZ, dry_run=dry_run)
     ctrl = BallLevitationController(cfg, p_params)
     ctrl.reset(w_init=0.0)
+    if q_tuner is not None and hasattr(q_tuner, "reset"):
+        q_tuner.reset()
     estimator = HeightStateEstimator(dt_default=period_s)
     estimator.reset(h_cm=None)
 
@@ -206,6 +209,15 @@ def run_closed_loop(
                         applied_duty, drv_clipped = driver.set_duty(u_cmd, apply_slew_limit=True)
                         was_clipped = bool(step.was_clipped or drv_clipped)
                         ctrl.notify_applied_duty(applied_duty, dt=dt)
+                        if q_tuner is not None:
+                            q_tuner.step(
+                                ctrl,
+                                err_cm=err_cm,
+                                h_est_cm=h_est_cm,
+                                v_est_cm_s=v_est_cm_s,
+                                mode=mode,
+                                training=False,
+                            )
 
             ts_list.append(rel_t)
             hs_list.append(sample.height_cm if sample.detected else h_est_cm)
@@ -302,6 +314,7 @@ def run_closed_loop(
         "detect_rate_pct": round(det_rate_pct, 2),
         "safety_stop": safety_stop,
         "final_duty": final_duty,
+        "q_tuner_enabled": q_tuner is not None,
         "pid_config": ctrl.config.to_dict(),
         "metrics": {k: (round(v, 3) if math.isfinite(v) else "inf") for k, v in metrics.items()},
         "camera_settings": camera_settings,
