@@ -118,15 +118,21 @@ class BallDetector:
         )
 
     def draw_overlay(self, frame_bgr: np.ndarray, meas: BallMeasurement) -> np.ndarray:
-        """Draw tilted tube ROI boundary, cm ruler ticks (0..30cm), and detected ball."""
+        """Draw tilted tube ROI boundary, cm ruler ticks (0..40cm), and detected ball."""
         cv2 = self._cv2
         vis = frame_bgr.copy()
+        scale = max(1.0, self.calib.frame_width / 640.0)
+        tick_half = int(round(18 * scale))
+        dot_r = max(3, int(round(3 * scale)))
+        tick_font = 0.38 * scale
+        banner_font = 0.6 * scale
+        thick = max(1, int(round(scale)))
 
         # Draw ROI contour
         full_mask, _ = self.calib.build_roi_mask_and_bbox()
         roi_u8 = (full_mask.astype(np.uint8)) * 255
         cnts, _ = cv2.findContours(roi_u8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        cv2.drawContours(vis, cnts, -1, (0, 230, 255), 1)
+        cv2.drawContours(vis, cnts, -1, (0, 230, 255), thick)
 
         # Draw centerline and 5 cm ticks (0..40 cm)
         u_start, v_start = self.calib.height_cm_to_pixel(0.0)
@@ -142,45 +148,45 @@ class BallDetector:
         perp_u, perp_v = -eh_v, eh_u
         for cm in range(0, 41, 5):
             uc, vc = self.calib.height_cm_to_pixel(float(cm))
-            p1 = (int(round(uc - 18 * perp_u)), int(round(vc - 18 * perp_v)))
-            p2 = (int(round(uc + 18 * perp_u)), int(round(vc + 18 * perp_v)))
-            cv2.line(vis, p1, p2, (255, 110, 0), 1)
-            cv2.circle(vis, (int(round(uc)), int(round(vc))), 3, (255, 80, 0), -1)
+            p1 = (int(round(uc - tick_half * perp_u)), int(round(vc - tick_half * perp_v)))
+            p2 = (int(round(uc + tick_half * perp_u)), int(round(vc + tick_half * perp_v)))
+            cv2.line(vis, p1, p2, (255, 110, 0), thick)
+            cv2.circle(vis, (int(round(uc)), int(round(vc))), dot_r, (255, 80, 0), -1)
             cv2.putText(
                 vis,
                 f"{cm}cm",
-                (int(round(uc - 14)), int(round(vc - 22))),
+                (int(round(uc - 14 * scale)), int(round(vc - 22 * scale))),
                 cv2.FONT_HERSHEY_SIMPLEX,
-                0.38,
+                tick_font,
                 (255, 110, 0),
-                1,
+                thick,
                 cv2.LINE_AA,
             )
 
         if meas.detected:
             c = (int(round(meas.u_px)), int(round(meas.v_px)))
             r = max(4, int(round(meas.radius_px)))
-            cv2.circle(vis, c, r, (0, 255, 0), 2)
-            cv2.circle(vis, c, 3, (0, 255, 0), -1)
+            cv2.circle(vis, c, r, (0, 255, 0), max(2, thick))
+            cv2.circle(vis, c, dot_r, (0, 255, 0), -1)
             cv2.putText(
                 vis,
                 f"h={meas.height_cm:.2f} cm ({meas.proc_ms:.1f} ms)",
-                (12, 24),
+                (int(12 * scale), int(24 * scale)),
                 cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
+                banner_font,
                 (0, 255, 0),
-                2,
+                max(2, thick),
                 cv2.LINE_AA,
             )
         else:
             cv2.putText(
                 vis,
                 "BALL NOT DETECTED",
-                (12, 24),
+                (int(12 * scale), int(24 * scale)),
                 cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
+                banner_font,
                 (0, 0, 255),
-                2,
+                max(2, thick),
                 cv2.LINE_AA,
             )
         return vis
