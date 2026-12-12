@@ -1,0 +1,72 @@
+{
+  "target_cm": 40.0,
+  "duration_s": 15.0,
+  "schedule": null,
+  "stage_metrics": [],
+  "rate_hz": 50.0,
+  "dry_run": false,
+  "backend": "lgpio_pwm",
+  "samples": 751,
+  "detect_rate_pct": 100.0,
+  "safety_stop": "none",
+  "final_duty": 0.0,
+  "q_tuner_enabled": false,
+  "pid_config": {
+    "kp": 0.04,
+    "ki": 0.0055,
+    "kd": 0.018,
+    "kw": 1.9,
+    "ff_offset": 0.0,
+    "launch_duty": 1.0,
+    "launch_unstick_h_cm": 2.597535263477154,
+    "brake_max_target_cm": 17.5,
+    "brake_w_margin": 0.02,
+    "brake_duty": 0.42,
+    "brake_ticks_low": 3,
+    "brake_ticks_mid": 2,
+    "u_min_track": 0.5,
+    "floor_u_min": 0.78,
+    "int_band_cm": 12.0,
+    "int_vmax_cm_s": 8.0,
+    "int_limit": 0.15,
+    "vel_lpf_alpha": 0.6,
+    "glide_rate_cm_s": 14.0,
+    "glide_tau_s": 0.55,
+    "glide_tau_high_s": 0.9,
+    "glide_min_target_cm": 12.0,
+    "down_scale": 0.85,
+    "down_max": 0.032,
+    "down_err_band_cm": 3.5,
+    "cushion_h_cm": 4.3,
+    "cushion_v_cm_s": -1.5,
+    "cushion_margin": 0.008
+  },
+  "metrics": {
+    "overshoot_cm": 4.982,
+    "settling_time_s": "inf",
+    "rmse_ss_cm": 2.372,
+    "osc_sd_cm": 2.068,
+    "steady_err_cm": -1.168,
+    "iae_cm_s": 159.478,
+    "rise_s": 4.837,
+    "peak_cm": 44.982
+  },
+  "camera_settings": {
+    "rate_hz": 50.0,
+    "frame_period_us": 20000,
+    "exposure_us": 17000,
+    "analogue_gain": 1.126,
+    "colour_gains": [
+      1.9604,
+      2.0243
+    ],
+    "sensor_mode": [
+      2304,
+      1296
+    ],
+    "frame_size": [
+      1280,
+      720
+    ]
+  }
+}
