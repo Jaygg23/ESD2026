@@ -7,7 +7,8 @@ for tg in ${@:-20 35 40}; do
   python3 - "$f" <<'PY'
 import csv,sys,numpy as np
 r=list(csv.DictReader(open(sys.argv[1])));t=np.array([float(x["t"]) for x in r]);h=np.array([float(x["height_cm"]) for x in r]);ref=float(r[0]["ref_cm"])
-tt=t-t[0];s=tt>=tt[-1]-8
-print("%s ref %.0f last8 mean %.2f sd %.2f RMSE %.2f maxdt %.0fms"%(sys.argv[1].split('/')[-1],ref,h[s].mean(),h[s].std(),np.sqrt(((h[s]-ref)**2).mean()),np.diff(t).max()*1000))
+m=np.array([float(x["mode_code"]) for x in r]);act=m!=3  # drop the post-"done" estop fall
+tt=t-t[0];tend=tt[act][-1];s=act&(tt>=tend-8)
+print("%s ref %.0f last8 mean %.2f sd %.2f RMSE %.2f maxdt %.0fms"%(sys.argv[1].split('/')[-1],ref,h[s].mean(),h[s].std(),np.sqrt(((h[s]-ref)**2).mean()),np.diff(t[act][-300:]).max()*1000))
 PY
 done
