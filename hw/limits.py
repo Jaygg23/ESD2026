@@ -25,8 +25,11 @@ FAN_MAX_SLEW_PER_STEP = 0.12
 # Heights are TRUE ball-centre heights (calib.py height_correction_points, v4 spec).
 # 2026-12-11: white-board ticks at 5 cm steps. 2026-12-12 (student): 5 cm dropped (physical limit),
 # HEIGHT_MAX_CM 42.0 -> 44.0 because the ceiling is now in true cm (old 42 reading ~ true 37).
+# 2026-12-12 18:05 (student): over_height stops on 35/40 cm were unwanted (ball cannot leave the tube even at 100% fan)
+# -> HEIGHT_MAX_CM 44.0 -> 60.0, above anything the camera can see (crop ends ~46 cm true), i.e. over_height is
+# effectively disabled. lost_ball (ball out of view for 0.5 s) and stall_timeout still stop the fan.
 HEIGHT_MIN_CM = 0.0
-HEIGHT_MAX_CM = 44.0
+HEIGHT_MAX_CM = 60.0
 VALID_SETPOINTS_CM = (10, 15, 20, 25, 30, 35, 40)
 
 # Vision loss safety: consecutive undetected frames before automatic safe ramp-down / cutoff
