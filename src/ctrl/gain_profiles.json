@@ -1,0 +1,22 @@
+{
+  "_note": "Per-target gain profiles chosen by the student on 2026-12-12 from hardware comparison runs (15 s, 50 Hz). 'active' is used by run_pid.py unless --pick/--no-profile is given. Keys: kp ki kd kw override pid_params.json; q=false disables the Q-learning scheduler for that target. Targets not listed (10, 15) use pid_params.json + Q as before. 'alternatives' keeps the other candidates so they can be re-selected with --pick 35=3,40=3.",
+  "active": {
+    "20": {"ki": 0.010, "q": true},
+    "25": {"ki": 0.010, "q": true},
+    "30": {"ki": 0.010, "q": true},
+    "35": {"kp": 0.052, "q": false},
+    "40": {"ki": 0.010, "q": false}
+  },
+  "alternatives": {
+    "35": {
+      "1": {"ki": 0.010, "q": false, "eye_rank": 2, "log_rmse_n2": [2.63, 2.30]},
+      "2": {"kp": 0.052, "q": false, "eye_rank": 1, "log_rmse_n2": [2.18, 1.51]},
+      "3": {"kd": 0.010, "q": false, "eye_rank": 3, "log_rmse_n2": [2.66, 2.38]}
+    },
+    "40": {
+      "1": {"q": true, "eye_rank": 3, "log_rmse_n2": [1.91, 1.89]},
+      "2": {"ki": 0.010, "q": false, "eye_rank": 2, "log_rmse_n2": [1.64, 1.84]},
+      "3": {"kp": 0.052, "ki": 0.010, "q": false, "eye_rank": 1, "log_rmse_n2": [1.43, 1.30]}
+    }
+  }
+}

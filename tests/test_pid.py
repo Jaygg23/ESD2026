@@ -165,6 +165,29 @@ def test_model_mismatch_hover_duty_slope_converges():
     assert abs(mb["steady_err_cm"]) < 0.5, f"integral must unwind even with a wrong model: {mb['steady_err_cm']:.2f}"
 
 
+def test_gain_profiles_within_limits_and_cover_alternatives():
+    import json
+
+    from hw.limits import KD_BOUNDS, KI_BOUNDS, KP_BOUNDS, VALID_SETPOINTS_CM
+
+    prof = json.loads((ROOT / "src" / "ctrl" / "gain_profiles.json").read_text(encoding="utf-8"))
+    bounds = {"kp": KP_BOUNDS, "ki": KI_BOUNDS, "kd": KD_BOUNDS}
+    entries = list(prof["active"].items()) + [
+        (t, a) for t, alts in prof["alternatives"].items() for a in alts.values()
+    ]
+    for tgt, p in entries:
+        assert int(tgt) in VALID_SETPOINTS_CM, tgt
+        for k, (lo, hi) in bounds.items():
+            if k in p:
+                assert lo <= p[k] <= hi, (tgt, k, p[k])
+    # the active profile of each target with alternatives must be one of the stored alternatives
+    for tgt, alts in prof["alternatives"].items():
+        act = prof["active"][tgt]
+        assert any(all(a.get(k) == v for k, v in act.items()) for a in alts.values()), tgt
+    # positive control: an out-of-bounds gain is caught by this check
+    assert not (KP_BOUNDS[0] <= 0.5 <= KP_BOUNDS[1])
+
+
 def test_50hz_rate_scaling_and_limits():
     """50 Hz loop keeps the same time response, the same slew in duty/s, and rejects rates the sensor cannot deliver."""
     from hw.fan_pwm import FanPWMDriver
@@ -223,5 +246,6 @@ if __name__ == "__main__":
     test_end_to_end_dry_run_and_check_log()
     test_positive_control_safety_interlocks()
     test_model_mismatch_hover_duty_slope_converges()
+    test_gain_profiles_within_limits_and_cover_alternatives()
     test_50hz_rate_scaling_and_limits()
     print("PASS: test_pid.py all setpoint, robustness, clamping, check_log, and safety tests passed")
