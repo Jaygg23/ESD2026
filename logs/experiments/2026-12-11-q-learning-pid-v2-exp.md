@@ -1,15 +1,15 @@
 # 실험: Phase 5 v2 적분 잠금 해제 · 매칭 댐핑 마르코프 Q-Learning 비교 검증
 
-**파일명**: `logs/experiments/2026-12-11-q-learning-pid-v2-exp.md` · **선행 실험**: `logs/experiments/2026-12-11-q-learning-pid-exp.md` (`6a2e58f`)
+**파일명**: `logs/experiments/2026-12-11-q-learning-pid-v2-exp.md` · **선행 실험**: `logs/experiments/2026-12-11-q-learning-pid-exp.md` (`03566f3`)
 
 <!-- 문체: 「~함」 체. 1 절은 실행 전에 쓰고 커밋함. 결과를 본 뒤 1 절을 고치지 않음. -->
 
 ## 1. 사전등재 (실행 전)
 
-- **질문 / 가설**: `pid.py` 의 비대칭 적분 잠금(`err_meas >= -4.5`)을 제거하고(`bdd2b99`) 매칭 댐핑(`kd/kp ≈ 0.25`) 마르코프 프리셋 Q-Learning(`27d0a7c`)을 적용하면, 수정 후 동일 `Baseline PID` 대비 정상상태 `rmse_ss_cm` 및 진동 표준편차 `osc_sd_cm` 이 감소하고, `10 cm` · `30 cm` 구간에서도 안정 추종함.
+- **질문 / 가설**: `pid.py` 의 비대칭 적분 잠금(`err_meas >= -4.5`)을 제거하고(`707d57f`) 매칭 댐핑(`kd/kp ≈ 0.25`) 마르코프 프리셋 Q-Learning(`fef0639`)을 적용하면, 수정 후 동일 `Baseline PID` 대비 정상상태 `rmse_ss_cm` 및 진동 표준편차 `osc_sd_cm` 이 감소하고, `10 cm` · `30 cm` 구간에서도 안정 추종함.
 - **비교 대상**:
-  - `Baseline PID (v2)`: 적분 잠금 해제된 `pid.py` (`bdd2b99`) + 고정 이득 `pid_params.json` (`kp=0.02199, ki=0.00356, kd=0.00529, kw=1.8975`)
-  - `Q-Learning PID (v2)`: 동일 `pid.py` (`bdd2b99`) + 매칭 댐핑 마르코프 프리셋 Q-table (`27d0a7c`, `GAIN_PRESETS` 7개 × `18` 상태)
+  - `Baseline PID (v2)`: 적분 잠금 해제된 `pid.py` (`707d57f`) + 고정 이득 `pid_params.json` (`kp=0.02199, ki=0.00356, kd=0.00529, kw=1.8975`)
+  - `Q-Learning PID (v2)`: 동일 `pid.py` (`707d57f`) + 매칭 댐핑 마르코프 프리셋 Q-table (`fef0639`, `GAIN_PRESETS` 7개 × `18` 상태)
 - **정합 축**: 목표 높이 `20 cm` 단일 계단 입력, 실행 시간 `14.0 s`, 제어 주기 `30 Hz` (`n = 421`), 배터리 방전 및 팬 발열 편향 상쇄를 위한 교대 6회 (`B1 → Q1 → B2 → Q2 → B3 → Q3`). 추가 스폿 확인으로 `Q-Learning PID` `10 cm`, `30 cm` (`14.0 s`) 각 1회 수행함.
 - **공통 조건 (변수 하나로 양쪽에 같은 값)**:
   - 카메라: IMX708 `2304×1296` full-FOV → `1280×720` ROI 크롭, `LensPosition=2.6`, `AeEnable=False`, `AwbEnable=False` (실제 노출·게인을 `.meta.json`에 기록함)

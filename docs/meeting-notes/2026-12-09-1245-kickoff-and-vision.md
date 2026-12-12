@@ -12,17 +12,17 @@
 - 승인: 학생 · [12:52] (`Phase 1, 2 승인`, `7V 전원 100% 듀티 허용`, `PCA9685 미장착` 확인).
 
 ### [12:52] Phase 1 — 템플릿 이식 · Pi 패키지 설치 · 카메라 화각 조정
-- `C:\ESD2026` 에 `esd2026-starter` v1.1 구조를 이식하고 `AGENTS.md` §0·§8(`topics/ball-levitation.md`), `docs/frames.md`, `docs/metrics.md`, `hw/limits.py`, `hw/fan_pwm.py`, `src/sensing/calib.py`, `src/sensing/vision.py` 를 작성함 (`659b547`, `5171312`, `a4c03c6`).
+- `C:\ESD2026` 에 `esd2026-starter` v1.1 구조를 이식하고 `AGENTS.md` §0·§8(`topics/ball-levitation.md`), `docs/frames.md`, `docs/metrics.md`, `hw/limits.py`, `hw/fan_pwm.py`, `src/sensing/calib.py`, `src/sensing/vision.py` 를 작성함 (`e19c01f`, `6433bd9`, `c7388b9`).
 - 노트북 로컬 프록시(`127.0.0.1:18888`) + SSH `-R` 터널로 Pi 인터넷을 개통하여 `python3-opencv` (4.10.0), `docker.io`, `ros:jazzy-ros-core` 이미지를 설치함 (`pigpio` 는 Debian 13 저장소에 없어 `lgpio` / kernel sysfs PWM 경로로 확정함).
-- 학생이 카메라를 관 정면 중앙 수평 구도로 재고정([20:56])하여 원근 왜곡 및 배경 주황색 간섭을 제거함. `calib_params.json` (`18.80 px/cm`, `u0=553.3`, `v0=187.8`, `LensPosition=2.6`) 을 갱신하고 `tests/test_calib.py`, `tests/test_fan_limits.py` 를 통과함 (`9939190`).
+- 학생이 카메라를 관 정면 중앙 수평 구도로 재고정([20:56])하여 원근 왜곡 및 배경 주황색 간섭을 제거함. `calib_params.json` (`18.80 px/cm`, `u0=553.3`, `v0=187.8`, `LensPosition=2.6`) 을 갱신하고 `tests/test_calib.py`, `tests/test_fan_limits.py` 를 통과함 (`bc866eb`).
 
 ### [21:00] ⚠ 사고 — 첫 30Hz 비전 로그 `check_log.py` VOID (100.0 ms 지연)
 - **이상 경과**: `logs/2026-12-09-vision-static-void1.csv` 에서 `n=151 / expected=153 (-1.3%)`, `max_gap=100.0 ms (after row 11)` 으로 `check_log.py` 가 `VOID` 판정을 냄.
 - **원인**: 30Hz 루프 도중 `tick=10` 에서 `cv2.imwrite()` 디스크 저장을 동기 실행해 프레임 간격이 33.3 ms 에서 100.0 ms 로 튐.
-- **조치**: 미리보기 JPEG 저장을 `finally` 블록(카메라 루프 종료 후)으로 분리하고 무효 로그를 보존한 채 재측정함 (`0c509f7`).
+- **조치**: 미리보기 JPEG 저장을 `finally` 블록(카메라 루프 종료 후)으로 분리하고 무효 로그를 보존한 채 재측정함 (`7874f32`).
 
 ### [21:01] Phase 2 — 30Hz 비전 정적 측정 재검증 (`PASS`)
-- 재측정 결과(`logs/2026-12-09-vision-static.csv`, `35e9c7a`): `n=151`, `duration=4.998 s`, `mean_rate=30.01 Hz`, `max_gap=33.3 ms`, 검출률 `100% (151/151)`, 정지 높이 `0.005 ± 0.001 cm`, 프레임 처리시간 평균 `3.53 ms` (최대 `4.88 ms`) — `check_log.py` **PASS**.
+- 재측정 결과(`logs/2026-12-09-vision-static.csv`, `9896cec`): `n=151`, `duration=4.998 s`, `mean_rate=30.01 Hz`, `max_gap=33.3 ms`, 검출률 `100% (151/151)`, 정지 높이 `0.005 ± 0.001 cm`, 프레임 처리시간 평균 `3.53 ms` (최대 `4.88 ms`) — `check_log.py` **PASS**.
 
 ### [22:38] GitHub `Jaygg23/ESD2026` 저장소 생성 및 SSH 연동
 - Windows GCM CLI 팝업이 백그라운드 세션에서 보이지 않아 내장 브라우저로 `Jaygg23` 로그인을 수행하고, `https://github.com/Jaygg23/ESD2026` (Public) 생성 및 로컬 Ed25519 SSH 키(`ESD2026-Laptop`) 등록 후 `main` 브랜치를 Push 완료함.
@@ -66,9 +66,9 @@
 ## 다음 할 일 · 관련 커밋
 - [ ] Phase 3: 사람 입회 하에 `GPIO12` `250 Hz` PWM 팬 스윕(`0→90→0%`) 실행 및 `sim/plant.py` 1차 모델 피팅
 - [ ] Phase 4: Feedforward + Anti-windup PID (`src/ctrl/pid.py`) 실물 테스트 및 `n ≥ 3` baseline 데이터 확보
-- `659b547` — `rules: import esd2026-starter v1.1 and configure ball-levitation rules`
-- `5171312` — `hw: add GPIO12 PWM fan driver with limits and safety tests`
-- `a4c03c6` — `ctrl: add single pixel-to-cm calibration module and 30Hz OpenCV vision logger`
-- `9939190` — `ctrl: update calibration for fixed perpendicular camera mount and lock lens focus`
-- `0c509f7` — `ctrl: defer preview disk write outside 30Hz loop after check_log caught 100ms stall`
-- `35e9c7a` — `exp: record 30.01Hz static vision sensor log passing check_log.py`
+- `e19c01f` — `rules: import esd2026-starter v1.1 and configure ball-levitation rules`
+- `6433bd9` — `hw: add GPIO12 PWM fan driver with limits and safety tests`
+- `c7388b9` — `ctrl: add single pixel-to-cm calibration module and 30Hz OpenCV vision logger`
+- `bc866eb` — `ctrl: update calibration for fixed perpendicular camera mount and lock lens focus`
+- `7874f32` — `ctrl: defer preview disk write outside 30Hz loop after check_log caught 100ms stall`
+- `9896cec` — `exp: record 30.01Hz static vision sensor log passing check_log.py`

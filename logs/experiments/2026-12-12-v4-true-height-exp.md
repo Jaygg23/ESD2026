@@ -1,6 +1,6 @@
 # 실험: v4 실제 높이 정합 + 고고도 추력 보강 실물 검증
 
-**파일명**: `logs/experiments/2026-12-12-v4-true-height-exp.md` · **명세**: `docs/specs/v4-control-spec.md` · **선행**: `logs/2026-12-12-hold-*.csv` (v3, `be2a60b`)
+**파일명**: `logs/experiments/2026-12-12-v4-true-height-exp.md` · **명세**: `docs/specs/v4-control-spec.md` · **선행**: `logs/2026-12-12-hold-*.csv` (v3, `03f1363`)
 
 <!-- 문체: 「~함」 체. 1 절은 실행 전에 쓰고 커밋함. 결과를 본 뒤 1 절을 고치지 않음. -->
 

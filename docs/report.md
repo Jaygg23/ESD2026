@@ -27,7 +27,7 @@
 - 안전: 듀티 한계 · 슬루율 · 이득 범위는 `hw/limits.py` 에만 둠. 종료 시 `finally` 에서 팬 0, 공 상실 · 정체 시 정지.
 
 ## 4. 실물 결과
-조건: 같은 코드(`6b1c222`), 목표 10 ~ 40 cm × n = 3, 20 s, 마지막 구간 RMSE. 출처: `logs/experiments/2026-12-12-verify-10to40.md`.
+조건: 같은 코드(`621df44`), 목표 10 ~ 40 cm × n = 3, 20 s, 마지막 구간 RMSE. 출처: `logs/experiments/2026-12-12-verify-10to40.md`.
 
 | 목표 [cm] | RMSE [cm] (mean ± sd) | 판정 (≤ 1.5) |
 |---|---|---|

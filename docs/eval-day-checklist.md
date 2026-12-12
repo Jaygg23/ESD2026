@@ -4,7 +4,7 @@
 
 ## 0. 준비 (5 분)
 1. 배터리 완충, 팬 전원 차단 스위치를 손 닿는 곳에 둠.
-2. Pi 에서 `cd ~/ESD2026 && git log --oneline | head -1` 로 코드 버전 확인 (마지막 phase 5 커밋 `bdefcae` 이후).
+2. Pi 에서 `cd ~/ESD2026 && git log --oneline | head -1` 로 코드 버전 확인 (마지막 phase 5 커밋 `ab350e7` 이후).
 3. 카메라가 움직이지 않았는지 확인함. 눈금과 영상 겹침 (`docs/vision_calib_overlay.jpg`) 이 크게 어긋나면 보정부터 다시 해야 함 (아래 4).
 
 ## 1. 전 구간 한 번 돌리기 (약 2 분)
