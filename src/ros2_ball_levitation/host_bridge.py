@@ -82,6 +82,37 @@ def main() -> int:
     lat_ms: list[float] = []
     sent_at: dict[float, float] = {}
     misses = 0
+    import threading
+    lock = threading.Lock()
+    state = {"applied": 0.0, "stopped": False, "last_cmd": 0.0}
+    run_flag = {"on": True}
+
+    def receiver() -> None:
+        while run_flag["on"]:
+            r, _, _ = select.select([inp], [], [], 0.05)
+            if not r:
+                continue
+            try:
+                data, _ = inp.recvfrom(64)
+                c = unpack_cmd(data)
+            except (BlockingIOError, ValueError):
+                continue
+            now_p = time.perf_counter()
+            with lock:
+                wd.feed(now_p)
+                if c.estop:
+                    state["stopped"] = True
+                if c.t_s in sent_at:
+                    lat_ms.append((now_p - sent_at[c.t_s]) * 1000.0)
+                if state["stopped"]:
+                    driver.emergency_stop()
+                    state["applied"] = 0.0
+                else:
+                    state["last_cmd"] = c.duty
+                    state["applied"], _ = driver.set_duty(c.duty, apply_slew_limit=True)
+
+    rx = threading.Thread(target=receiver, daemon=True)
+    rx.start()
     try:
         while True:
             now = time.perf_counter() - perf0
@@ -103,52 +134,32 @@ def main() -> int:
                 height = plant.h_cm if tick == 0 else plant.step(applied, dt=period)
                 det, proc = True, 0.5
 
-            # send the sample, then wait (<= cmd_wait) for the command computed from THIS sample and apply it at once,
-            # so the ROS pipeline adds only its own latency (same ordering as run_pid.py: decide -> set_duty immediately)
-            out.sendto(pack_sample(Sample(rel_t, tick, det, float(height), float(proc), float(applied))), (HOST, PORT_SAMPLE))
-            t_sent = time.perf_counter()
-            sent_at[rel_t] = t_sent
+            # send the sample and go straight back to the camera; a receiver thread applies each command on arrival
+            # (waiting here would stretch the loop past the camera frame period)
+            with lock:
+                applied_snapshot = state["applied"]
+            out.sendto(pack_sample(Sample(rel_t, tick, det, float(height), float(proc), float(applied_snapshot))), (HOST, PORT_SAMPLE))
+            sent_at[rel_t] = time.perf_counter()
             if len(sent_at) > 50:
                 sent_at.pop(next(iter(sent_at)))
-            got = False
-            deadline = t_sent + args.cmd_wait
-            while True:
-                left = deadline - time.perf_counter()
-                if left <= 0:
-                    break
-                r, _, _ = select.select([inp], [], [], left)
-                if not r:
-                    break
-                try:
-                    data, _ = inp.recvfrom(64)
-                    c = unpack_cmd(data)
-                except (BlockingIOError, ValueError):
-                    continue
-                wd.feed(time.perf_counter())
-                if c.estop:
-                    stopped = True
-                last_duty_cmd = c.duty
-                if c.t_s in sent_at:
-                    lat_ms.append((time.perf_counter() - sent_at[c.t_s]) * 1000.0)
-                if c.estop or abs(c.t_s - rel_t) < 1e-6:
-                    got = True
-                    break
-            if not got:
-                misses += 1
-            if wd.check(time.perf_counter()) and not stopped:
-                print("[bridge] watchdog: no command, fan off")
-                stopped = True
-            if stopped:
-                driver.emergency_stop()
-                applied = 0.0
-            else:
-                applied, _ = driver.set_duty(last_duty_cmd, apply_slew_limit=True)
+            with lock:
+                if wd.check(time.perf_counter()) and not state["stopped"]:
+                    print("[bridge] watchdog: no command, fan off")
+                    state["stopped"] = True
+                if state["stopped"]:
+                    driver.emergency_stop()
+                    state["applied"] = 0.0
+                    state["last_cmd"] = 0.0
+            if args.sim:
+                applied = state["applied"]
             tick += 1
     except KeyboardInterrupt:
         pass
     finally:
         import numpy as _np
 
+        run_flag["on"] = False
+        rx.join(timeout=1.0)
         print(f"[bridge] ticks={tick} cmd_misses={misses} cmds_timed={len(lat_ms)}", flush=True)
         if lat_ms:
             print(f"[bridge] ticks={tick} cmd_misses={misses} cmd_latency_ms mean={_np.mean(lat_ms):.1f} p95={_np.percentile(lat_ms,95):.1f} max={max(lat_ms):.1f}", flush=True)
