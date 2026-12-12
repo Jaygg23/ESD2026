@@ -418,7 +418,7 @@ class BallLevitationController:
             u_lo = cfg.floor_u_min if (h_p < 8.5 and v_p < 0.0) else cfg.u_min_track
         allow_int = (
             abs(err_meas) <= cfg.int_band_cm
-            and abs(v_p) <= cfg.int_vmax_cm_s
+            and abs(self._vel_filt) <= cfg.int_vmax_cm_s
         )
         if allow_int and cfg.ki > 0.0:
             sat_high = self._last_clipped and (self._last_u_raw >= FAN_MAX_DUTY) and (err_meas > 0.0)
@@ -546,14 +546,17 @@ def simulate_closed_loop(
     rate_hz: float = 30.0,
     thrust_scale: float = 1.0,
     extra_delay_ticks: int = 0,
+    true_plant_params: PlantParams | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, float]]:
+    # true_plant_params lets the simulated world differ from the controller's internal model (model-mismatch tests)
     """Run closed-loop simulation using exact FanPWMDriver slew limit and BallLevitationPlant."""
     rate_k = rate_hz / REFERENCE_RATE_HZ
-    base_delay = scale_delay_to_rate(plant_params, rate_hz).delay_ticks
+    world = true_plant_params or plant_params
+    base_delay = scale_delay_to_rate(world, rate_hz).delay_ticks
     p_sim = PlantParams(
         **{
-            **plant_params.to_dict(),
-            "v_air_max": plant_params.v_air_max * thrust_scale,
+            **world.to_dict(),
+            "v_air_max": world.v_air_max * thrust_scale,
             "delay_ticks": max(0, base_delay + int(round(extra_delay_ticks * rate_k))),
             "sensor_noise_cm": 0.0,
         }

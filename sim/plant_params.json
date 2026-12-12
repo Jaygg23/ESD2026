@@ -7,7 +7,7 @@
   "w_dead": 0.13521446607791632,
   "air_gamma": 1.000281964373238,
   "v_air_max": 558.4576420507345,
-  "height_loss_per_cm": 0.0001407070641753609,
+  "height_loss_per_cm": -0.0012,
   "drag_coeff": 0.005238467739393843,
   "floor_stiction_accel": 287.99418636255035,
   "sensor_noise_cm": 0.0,
@@ -43,8 +43,8 @@
       "35": 0.8085,
       "40": 0.8089
     },
-    "v4_note": "2026-12-12: high_loss_* added by hand (ASSUMPTION, not refit): above 28 cm true height extra airflow loss 0.0035/cm so hover duty rises 0.81 (28 cm) -> 0.84 (40 cm), matching student feedback that 30-40 cm needs more thrust. Fitted params untouched. Verify on hardware."
+    "v4_note": "2026-12-12 18:10 (rev 3): earlier high_loss assumption REMOVED (backwards: hardware hover duty FALLS with height, ~0.815 @10 cm -> ~0.765 @40 cm). height_loss_per_cm hand-set to -0.0012 (airflow gain with height; hover 0.799@10, 0.777@40) keeping the fitted v_air_max so sweep replay RMSE stays < 5 cm. The remaining mismatch is absorbed by the integral (tests/test_pid.py::test_model_mismatch_hover_duty_slope_converges)."
   },
   "high_loss_start_cm": 28.0,
-  "high_loss_per_cm": 0.0035
+  "high_loss_per_cm": 0.0
 }

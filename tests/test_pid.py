@@ -139,6 +139,32 @@ def test_positive_control_safety_interlocks():
         assert s2["samples"] == 2 + LOST_BALL_MAX_FRAMES
 
 
+def test_model_mismatch_hover_duty_slope_converges():
+    """Regression (2026-12-12 hardware): hover duty falling with height must not leave a stuck offset.
+
+    The controller's internal model assumed a different duty-vs-height slope than the world; the integral
+    gated on the Smith-predicted velocity never unwound and the ball sat ~9 cm high (30 cm) or ran to the stop.
+    """
+    from sim.plant import PlantParams
+
+    plant_params = load_plant_params()
+    cfg = load_pid_config()
+    base = plant_params.to_dict()
+    for loss in (0.0, -0.0010, -0.0035):
+        world = PlantParams(**{**base, "height_loss_per_cm": loss, "v_air_max": base["v_air_max"] * (1.0 if loss < 0 else 1.03)})
+        for target in (30.0, 35.0, 40.0):
+            _, _, _, m = simulate_closed_loop(
+                target, cfg, plant_params, duration_s=15.0, rate_hz=50.0, true_plant_params=world
+            )
+            assert abs(m["steady_err_cm"]) < 0.5, f"loss={loss} target={target}: steady err {m['steady_err_cm']:.2f}"
+            assert m["osc_sd_cm"] < 0.4, f"loss={loss} target={target}: osc_sd {m['osc_sd_cm']:.2f}"
+    # positive control: the old assumption (hover duty RISING with height) in the model vs a falling world must be caught
+    bad_model = PlantParams(**{**base, "height_loss_per_cm": 0.0, "high_loss_per_cm": 0.0035})
+    bad_world = PlantParams(**{**base, "height_loss_per_cm": -0.0015, "high_loss_per_cm": 0.0})
+    _, _, _, mb = simulate_closed_loop(30.0, cfg, bad_model, duration_s=15.0, rate_hz=50.0, true_plant_params=bad_world)
+    assert abs(mb["steady_err_cm"]) < 0.5, f"integral must unwind even with a wrong model: {mb['steady_err_cm']:.2f}"
+
+
 def test_50hz_rate_scaling_and_limits():
     """50 Hz loop keeps the same time response, the same slew in duty/s, and rejects rates the sensor cannot deliver."""
     from hw.fan_pwm import FanPWMDriver
@@ -196,5 +222,6 @@ if __name__ == "__main__":
     test_positive_control_gain_clamping()
     test_end_to_end_dry_run_and_check_log()
     test_positive_control_safety_interlocks()
+    test_model_mismatch_hover_duty_slope_converges()
     test_50hz_rate_scaling_and_limits()
     print("PASS: test_pid.py all setpoint, robustness, clamping, check_log, and safety tests passed")
