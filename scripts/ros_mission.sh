@@ -7,7 +7,7 @@ TARGET=${1:?target cm}; DURATION=${2:?duration s}; shift 2
 SIM=""; ARGS=()
 for a in "$@"; do if [ "$a" = "--sim" ]; then SIM="--sim"; else ARGS+=("$a"); fi; done
 cd "$(dirname "$0")/.."
-python3 -m src.ros2_ball_levitation.host_bridge $SIM --max-seconds $((DURATION + 8)) &
+python3 -m src.ros2_ball_levitation.host_bridge $SIM --max-seconds $((DURATION + 60)) &
 BRIDGE=$!
 sleep 2
 docker run --rm --network host -e ROS_LOCALHOST_ONLY=1 -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/ws -v "$PWD":/ws:ro -v "$PWD/logs":/ws/logs \
