@@ -14,11 +14,13 @@ FAN_MAX_DUTY = 1.0
 # Maximum duty change per control step at 30 Hz (prevents violent current/thrust spikes)
 FAN_MAX_SLEW_PER_STEP = 0.12
 
-# Valid target setpoint height bounds inside visible 5-40 cm acrylic tube scale [cm]
-# Approved by student decision on 2026-12-11 (white-board 5..40 cm ticks at 5 cm steps)
+# Valid target setpoint height bounds inside visible 10-40 cm acrylic tube scale [cm]
+# Heights are TRUE ball-centre heights (calib.py height_correction_points, v4 spec).
+# 2026-12-11: white-board ticks at 5 cm steps. 2026-12-12 (student): 5 cm dropped (physical limit),
+# HEIGHT_MAX_CM 42.0 -> 44.0 because the ceiling is now in true cm (old 42 reading ~ true 37).
 HEIGHT_MIN_CM = 0.0
-HEIGHT_MAX_CM = 42.0
-VALID_SETPOINTS_CM = (5, 10, 15, 20, 25, 30, 35, 40)
+HEIGHT_MAX_CM = 44.0
+VALID_SETPOINTS_CM = (10, 15, 20, 25, 30, 35, 40)
 
 # Vision loss safety: consecutive undetected frames before automatic safe ramp-down / cutoff
 LOST_BALL_MAX_FRAMES = 15   # 0.5 s at 30 Hz
