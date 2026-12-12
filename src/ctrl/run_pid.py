@@ -19,6 +19,7 @@ import time
 from typing import Callable, Sequence
 
 ROOT = Path(__file__).resolve().parents[2]
+PROFILES_PATH = Path(__file__).resolve().parent / "gain_profiles.json"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -449,6 +450,8 @@ def main() -> int:
     p.add_argument("--q-table", type=Path, default=None, help="trained q_table.json (default: src/rl/q_table.json)")
     p.add_argument("--loop", action="store_true", help="prompt for a target repeatedly; hold each for --duration then stop the fan ('q' quits)")
     p.add_argument("--inputs", type=str, default=None, help="comma-separated scripted prompt answers for --loop (testing)")
+    p.add_argument("--no-profile", action="store_true", help="ignore src/ctrl/gain_profiles.json (use pid_params.json for every target)")
+    p.add_argument("--pick", type=str, default=None, help='choose alternative profiles, e.g. "35=3,40=1" (see gain_profiles.json)')
     args = p.parse_args()
 
     cfg = load_pid_config(args.params)
@@ -465,6 +468,28 @@ def main() -> int:
         from src.rl.q_tuner import DEFAULT_Q_TABLE_PATH, QLearningPIDTuner
 
         tuner = QLearningPIDTuner.load(args.q_table or DEFAULT_Q_TABLE_PATH)
+
+    profiles = None if args.no_profile else json.loads(PROFILES_PATH.read_text(encoding="utf-8"))
+    picks = dict(x.split("=") for x in args.pick.split(",")) if args.pick else {}
+
+    def for_target(tgt: int):
+        """Return (pid cfg, q tuner) for this target: gain profile first, explicit CLI gains on top."""
+        c, t = cfg, tuner
+        prof = None
+        if profiles is not None:
+            prof = (
+                profiles["alternatives"][str(tgt)][picks[str(tgt)]]
+                if str(tgt) in picks
+                else profiles["active"].get(str(tgt))
+            )
+        if prof:
+            ov = {k: float(prof[k]) for k in ("kp", "ki", "kd", "kw") if k in prof and getattr(args, k) is None}
+            if ov:
+                c = PIDConfig(**{**c.to_dict(), **ov}).clamped()
+            if prof.get("q") is False:
+                t = None
+            print(f"[profile] {tgt} cm: {ov or 'default gains'} q={'on' if t is not None else 'off'}")
+        return c, t
 
     if args.loop:
         scripted = [s.strip() for s in args.inputs.split(",")] if args.inputs else None
@@ -488,15 +513,16 @@ def main() -> int:
                 continue
             stamp = time.strftime("%H%M%S")
             out_csv = args.out or Path(f"logs/hold_{tgt}cm_{stamp}.csv")
+            cfg_t, tuner_t = for_target(tgt)
             summary = run_closed_loop(
                 target_cm=float(tgt),
                 duration_s=args.duration,
                 rate_hz=args.rate,
                 out_csv=out_csv,
                 save_verify_img=args.save_verify_img,
-                pid_cfg=cfg,
+                pid_cfg=cfg_t,
                 dry_run=args.dry_run,
-                q_tuner=tuner,
+                q_tuner=tuner_t,
             )
             m = summary["metrics"]
             print(
@@ -510,15 +536,16 @@ def main() -> int:
 
     target_cm = prompt_target_cm() if args.target is None else float(args.target)
     out_csv = args.out or Path(f"logs/pid_{int(round(target_cm))}cm.csv")
+    cfg_t, tuner_t = for_target(int(round(target_cm)))
     summary = run_closed_loop(
         target_cm=target_cm,
         duration_s=args.duration,
         rate_hz=args.rate,
         out_csv=out_csv,
         save_verify_img=args.save_verify_img,
-        pid_cfg=cfg,
+        pid_cfg=cfg_t,
         dry_run=args.dry_run,
-        q_tuner=tuner,
+        q_tuner=tuner_t,
     )
     m = summary["metrics"]
     print(
