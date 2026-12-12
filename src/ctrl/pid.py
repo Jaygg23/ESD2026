@@ -32,10 +32,11 @@ from hw.limits import (
     KD_BOUNDS,
     KI_BOUNDS,
     KP_BOUNDS,
+    REFERENCE_RATE_HZ,
     VALID_SETPOINTS_CM,
     clamp,
 )
-from sim.plant import BallLevitationPlant, PlantParams, load_plant_params
+from sim.plant import BallLevitationPlant, PlantParams, load_plant_params, scale_delay_to_rate
 
 DEFAULT_PID_PARAMS_PATH = Path(__file__).resolve().parent / "pid_params.json"
 
@@ -176,9 +177,16 @@ class ControlStep:
 class BallLevitationController:
     """Feedforward + Smith-Predictor FIFO delay observer + anti-windup PID controller."""
 
-    def __init__(self, config: PIDConfig | None = None, plant_params: PlantParams | None = None):
+    def __init__(
+        self,
+        config: PIDConfig | None = None,
+        plant_params: PlantParams | None = None,
+        rate_hz: float = REFERENCE_RATE_HZ,
+    ):
         self.config = (config or PIDConfig()).clamped()
-        self.plant_params = plant_params or load_plant_params()
+        self.rate_hz = float(rate_hz)
+        self._rate_k = self.rate_hz / REFERENCE_RATE_HZ
+        self.plant_params = scale_delay_to_rate(plant_params or load_plant_params(), self.rate_hz)
         self._plant_model = BallLevitationPlant(self.plant_params)
         self.w_hat = 0.0
         self._u_pipe: deque[float] = deque([0.0] * max(1, self.plant_params.delay_ticks + 1))
@@ -308,7 +316,7 @@ class BallLevitationController:
             self._vel_filt = float(v_est_cm_s)
             self._vel_init = True
         else:
-            a = cfg.vel_lpf_alpha
+            a = 1.0 - (1.0 - cfg.vel_lpf_alpha) ** (1.0 / self._rate_k)
             self._vel_filt = a * float(v_est_cm_s) + (1.0 - a) * self._vel_filt
 
         u_ff = self._plant_model.hover_duty_for_height(ref_cm) + cfg.ff_offset
@@ -327,10 +335,10 @@ class BallLevitationController:
             ):
                 if ref_cm <= 12.5 and cfg.brake_ticks_low > 0:
                     self._phase = "brake"
-                    self._brake_rem = cfg.brake_ticks_low
+                    self._brake_rem = int(round(cfg.brake_ticks_low * self._rate_k))
                 elif ref_cm <= cfg.brake_max_target_cm and cfg.brake_ticks_mid > 0:
                     self._phase = "brake"
-                    self._brake_rem = cfg.brake_ticks_mid
+                    self._brake_rem = int(round(cfg.brake_ticks_mid * self._rate_k))
                 else:
                     self._phase = "track"
                 self._seated_ticks = 0
@@ -345,7 +353,7 @@ class BallLevitationController:
                 and abs(self._vel_filt) < 1.0
             ):
                 self._seated_ticks += 1
-                if self._seated_ticks >= 25:
+                if self._seated_ticks >= int(round(25 * self._rate_k)):
                     self._phase = "launch"
                     self._seated_ticks = 0
                     self._launch_creep_s = 0.0
@@ -540,17 +548,20 @@ def simulate_closed_loop(
     extra_delay_ticks: int = 0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, float]]:
     """Run closed-loop simulation using exact FanPWMDriver slew limit and BallLevitationPlant."""
+    rate_k = rate_hz / REFERENCE_RATE_HZ
+    base_delay = scale_delay_to_rate(plant_params, rate_hz).delay_ticks
     p_sim = PlantParams(
         **{
             **plant_params.to_dict(),
             "v_air_max": plant_params.v_air_max * thrust_scale,
-            "delay_ticks": max(0, plant_params.delay_ticks + int(extra_delay_ticks)),
+            "delay_ticks": max(0, base_delay + int(round(extra_delay_ticks * rate_k))),
             "sensor_noise_cm": 0.0,
         }
     )
     plant = BallLevitationPlant(p_sim)
     plant.reset()
-    ctrl = BallLevitationController(cfg, plant_params)
+    ctrl = BallLevitationController(cfg, plant_params, rate_hz=rate_hz)
+    slew = FAN_MAX_SLEW_PER_STEP / rate_k
     ctrl.reset(w_init=0.0)
 
     dt = 1.0 / rate_hz
@@ -572,10 +583,10 @@ def simulate_closed_loop(
         u_tgt, _ = clamp(step.u_cmd, FAN_MIN_DUTY, FAN_MAX_DUTY, "sim_duty")
         if u_tgt > 0.0:
             delta = u_tgt - applied
-            if delta > FAN_MAX_SLEW_PER_STEP:
-                applied = applied + FAN_MAX_SLEW_PER_STEP
-            elif delta < -FAN_MAX_SLEW_PER_STEP:
-                applied = applied - FAN_MAX_SLEW_PER_STEP
+            if delta > slew:
+                applied = applied + slew
+            elif delta < -slew:
+                applied = applied - slew
             else:
                 applied = u_tgt
         else:

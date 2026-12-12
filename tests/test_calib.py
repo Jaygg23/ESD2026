@@ -58,7 +58,7 @@ def test_positive_control_background_rejection():
 def test_true_height_correction_matches_student_offsets():
     """v4: old homography reading -> true height offsets from student feedback; ruler ticks unaffected."""
     cal = load_calibration()
-    expect = {10.0: 8.0, 20.0: 15.7, 30.0: 25.0, 35.0: 30.0, 40.0: 35.0}
+    expect = {10.0: 8.0, 20.0: 17.0, 30.0: 25.0, 35.0: 30.0, 40.0: 35.0}
     for reading, true in expect.items():
         u, v = cal.height_cm_to_pixel(reading, ruler=True)
         assert math.isclose(cal.pixel_to_height_cm(u, v), true, abs_tol=1e-6)

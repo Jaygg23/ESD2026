@@ -37,7 +37,7 @@
   ],
   "min_contour_area_px": 880.0,
   "lens_position": 2.6,
-  "calibrated_at": "2026-12-12 17:40",
+  "calibrated_at": "2026-12-12 17:55",
   "notes": "Measured against white-board 5..40 cm ruler ticks on fixed perpendicular IMX708 2304x1296 full-FOV -> 1280x720 HD frame with 1D projective homography and strict white-board crop ROI [196, 78, 1280, 552]. v4 (2026-12-12): height_cm is the TRUE ball-centre height; height_correction_points map homography reading -> true height from student visual offsets (ball centre was 2..5 cm below the ruler tick at old readings 10..40). Crop widened to u>=90 because true 40 cm sits at old reading ~45.",
   "height_correction_points": [
     [
@@ -50,15 +50,15 @@
     ],
     [
       15.0,
-      12.8
+      13.2
     ],
     [
       20.0,
-      15.7
+      17.0
     ],
     [
       25.0,
-      20.5
+      20.0
     ],
     [
       30.0,

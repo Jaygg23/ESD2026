@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from hw.limits import HEIGHT_MAX_CM, HEIGHT_MIN_CM
+from hw.limits import CONTROL_RATE_HZ, HEIGHT_MAX_CM, HEIGHT_MIN_CM
 from src.ctrl.pid import DEFAULT_PID_PARAMS_PATH, load_pid_config
 from src.ctrl.run_pid import prompt_target_cm, run_closed_loop
 from src.rl.q_tuner import DEFAULT_Q_TABLE_PATH, QLearningPIDTuner
@@ -29,7 +29,7 @@ def main() -> int:
     p.add_argument("--sequence", type=str, default=None, help="comma-separated setpoint heights in cm, e.g. 10,15,20,25,30,35,40")
     p.add_argument("--hold", type=float, default=10.0, help="hold duration in seconds per stage when --sequence is set")
     p.add_argument("--duration", type=float, default=14.0, help="run duration in seconds (single target)")
-    p.add_argument("--rate", type=float, default=30.0, help="control loop rate in Hz")
+    p.add_argument("--rate", type=float, default=CONTROL_RATE_HZ, help="control loop rate in Hz (max 56)")
     p.add_argument("--out", type=Path, default=None, help="output CSV path")
     p.add_argument("--save-verify-img", type=Path, default=None, help="optional verification JPEG path saved at exit")
     p.add_argument("--save-stage-dir", type=Path, default=None, help="optional directory for per-stage verification JPEGs")

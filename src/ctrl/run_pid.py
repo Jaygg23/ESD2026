@@ -1,4 +1,4 @@
-"""Interactive & CLI 30 Hz closed-loop PID controller runner for 1D ball levitation.
+"""Interactive & CLI closed-loop (default 50 Hz) PID controller runner for 1D ball levitation.
 
 Follows AGENTS.md sections 3-2, 4-5, and 8-D:
 - Prompts: '공이 뜰 위치를 입력하세요(10-40cm까지 5cm 단위로 입력): '
@@ -24,6 +24,8 @@ if str(ROOT) not in sys.path:
 
 from hw.fan_pwm import FanPWMDriver
 from hw.limits import (
+    CAMERA_MAX_FPS,
+    CONTROL_RATE_HZ,
     FAN_GPIO_BCM,
     FAN_MAX_DUTY,
     FAN_PWM_FREQ_HZ,
@@ -32,7 +34,7 @@ from hw.limits import (
     STALL_TIMEOUT_S,
     VALID_SETPOINTS_CM,
 )
-from sim.plant import BallLevitationPlant, PlantParams, load_plant_params
+from sim.plant import BallLevitationPlant, PlantParams, load_plant_params, scale_delay_to_rate
 from src.ctrl.pid import (
     DEFAULT_PID_PARAMS_PATH,
     BallLevitationController,
@@ -71,7 +73,7 @@ def prompt_target_cm() -> float:
 def run_closed_loop(
     target_cm: float,
     duration_s: float = 12.0,
-    rate_hz: float = 30.0,
+    rate_hz: float = CONTROL_RATE_HZ,
     out_csv: Path | None = None,
     save_verify_img: Path | None = None,
     pid_cfg: PIDConfig | None = None,
@@ -82,7 +84,7 @@ def run_closed_loop(
     target_schedule: Sequence[tuple[float, float]] | None = None,
     save_stage_dir: Path | None = None,
 ) -> dict[str, object]:
-    """Execute fixed-rate 30 Hz closed-loop ball levitation control and log metrics."""
+    """Execute fixed-rate closed-loop ball levitation control and log metrics."""
     sched: list[tuple[float, float, float, float]] = []
     if target_schedule is not None:
         raw_sched = [(float(r), float(h)) for r, h in target_schedule]
@@ -97,6 +99,8 @@ def run_closed_loop(
 
     if rate_hz <= 0 or duration_s <= 0:
         raise ValueError("rate_hz and duration_s must be positive")
+    if rate_hz > CAMERA_MAX_FPS:
+        raise ValueError(f"rate_hz {rate_hz} exceeds the IMX708 full-FOV limit {CAMERA_MAX_FPS} fps")
 
     cfg = (pid_cfg or load_pid_config(DEFAULT_PID_PARAMS_PATH)).clamped()
     p_params = plant_params or load_plant_params()
@@ -106,12 +110,13 @@ def run_closed_loop(
     period_s = 1.0 / rate_hz
     total_ticks = max(2, int(round(duration_s * rate_hz)) + 1)
 
-    driver = FanPWMDriver(gpio_bcm=FAN_GPIO_BCM, freq_hz=FAN_PWM_FREQ_HZ, dry_run=dry_run)
-    ctrl = BallLevitationController(cfg, p_params)
+    driver = FanPWMDriver(gpio_bcm=FAN_GPIO_BCM, freq_hz=FAN_PWM_FREQ_HZ, dry_run=dry_run, rate_hz=rate_hz)
+    ctrl = BallLevitationController(cfg, p_params, rate_hz=rate_hz)
     ctrl.reset(w_init=0.0)
     if q_tuner is not None and hasattr(q_tuner, "reset"):
+        q_tuner.rate_hz = rate_hz
         q_tuner.reset()
-    estimator = HeightStateEstimator(dt_default=period_s)
+    estimator = HeightStateEstimator(dt_default=period_s, rate_hz=rate_hz)
     estimator.reset(h_cm=None)
 
     cam = None
@@ -132,7 +137,7 @@ def run_closed_loop(
             if warm_i >= 3:
                 detector.detect_roi_bgr(warm_roi, frame_ts_s=0.0)
     elif sensor_fn is None:
-        det_p = PlantParams(**{**p_params.to_dict(), "sensor_noise_cm": 0.0})
+        det_p = PlantParams(**{**scale_delay_to_rate(p_params, rate_hz).to_dict(), "sensor_noise_cm": 0.0})
         sim_plant = BallLevitationPlant(det_p)
         sim_plant.reset()
 
@@ -431,7 +436,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description="Interactive & CLI 30 Hz closed-loop ball levitation controller.")
     p.add_argument("--target", type=float, default=None, help="target height in cm (10..40); prompts if omitted")
     p.add_argument("--duration", type=float, default=12.0, help="run duration in seconds")
-    p.add_argument("--rate", type=float, default=30.0, help="control loop rate in Hz")
+    p.add_argument("--rate", type=float, default=CONTROL_RATE_HZ, help="control loop rate in Hz (max 56: IMX708 full-FOV limit)")
     p.add_argument("--out", type=Path, default=None, help="output CSV path")
     p.add_argument("--save-verify-img", type=Path, default=None, help="optional verification JPEG path saved at exit")
     p.add_argument("--params", type=Path, default=DEFAULT_PID_PARAMS_PATH, help="pid_params.json path")
@@ -440,6 +445,8 @@ def main() -> int:
     p.add_argument("--kd", type=float, default=None)
     p.add_argument("--kw", type=float, default=None)
     p.add_argument("--dry-run", action="store_true", help="simulate GPIO & physics without actuating hardware")
+    p.add_argument("--no-q", action="store_true", help="disable the Q-learning gain scheduler (plain PID)")
+    p.add_argument("--q-table", type=Path, default=None, help="trained q_table.json (default: src/rl/q_table.json)")
     p.add_argument("--loop", action="store_true", help="prompt for a target repeatedly; hold each for --duration then stop the fan ('q' quits)")
     p.add_argument("--inputs", type=str, default=None, help="comma-separated scripted prompt answers for --loop (testing)")
     args = p.parse_args()
@@ -452,6 +459,12 @@ def main() -> int:
     }
     if overrides:
         cfg = PIDConfig(**{**cfg.to_dict(), **overrides}).clamped()
+
+    tuner = None
+    if not args.no_q:
+        from src.rl.q_tuner import DEFAULT_Q_TABLE_PATH, QLearningPIDTuner
+
+        tuner = QLearningPIDTuner.load(args.q_table or DEFAULT_Q_TABLE_PATH)
 
     if args.loop:
         scripted = [s.strip() for s in args.inputs.split(",")] if args.inputs else None
@@ -483,6 +496,7 @@ def main() -> int:
                 save_verify_img=args.save_verify_img,
                 pid_cfg=cfg,
                 dry_run=args.dry_run,
+                q_tuner=tuner,
             )
             m = summary["metrics"]
             print(
@@ -504,6 +518,7 @@ def main() -> int:
         save_verify_img=args.save_verify_img,
         pid_cfg=cfg,
         dry_run=args.dry_run,
+        q_tuner=tuner,
     )
     m = summary["metrics"]
     print(

@@ -139,10 +139,62 @@ def test_positive_control_safety_interlocks():
         assert s2["samples"] == 2 + LOST_BALL_MAX_FRAMES
 
 
+def test_50hz_rate_scaling_and_limits():
+    """50 Hz loop keeps the same time response, the same slew in duty/s, and rejects rates the sensor cannot deliver."""
+    from hw.fan_pwm import FanPWMDriver
+    from hw.limits import CAMERA_MAX_FPS, CONTROL_RATE_HZ, FAN_MAX_SLEW_PER_STEP
+    from src.sensing.vision import HeightStateEstimator
+
+    assert CONTROL_RATE_HZ == 50.0 and CONTROL_RATE_HZ <= CAMERA_MAX_FPS
+
+    # slew limit per second is rate independent (positive control: 30 Hz default unchanged)
+    d50 = FanPWMDriver(dry_run=True, rate_hz=50.0)
+    duty, _ = d50.set_duty(1.0, apply_slew_limit=True)
+    assert abs(duty * 50.0 - FAN_MAX_SLEW_PER_STEP * 30.0) < 1e-9
+    d50.close()
+
+    # estimator step response over 0.3 s matches between 30 and 50 Hz
+    def settle(rate):
+        est = HeightStateEstimator(rate_hz=rate)
+        est.reset(h_cm=10.0)
+        h = 10.0
+        for _ in range(int(round(0.3 * rate))):
+            h, _, _ = est.update(12.0, True, dt=1.0 / rate)
+        return h
+
+    assert abs(settle(30.0) - settle(50.0)) < 0.25
+
+    plant_params = load_plant_params()
+    cfg = load_pid_config()
+    for target in VALID_SETPOINTS_CM:
+        _, _, _, m = simulate_closed_loop(float(target), cfg, plant_params, duration_s=12.0, rate_hz=50.0)
+        assert m["peak_cm"] < HEIGHT_MAX_CM
+        assert m["overshoot_cm"] < 4.0 if target < 15 else m["overshoot_cm"] < 2.6, (target, m["overshoot_cm"])
+        assert m["osc_sd_cm"] < 0.3 and abs(m["steady_err_cm"]) < 0.5, (target, m)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        out_csv = Path(tmpdir) / "pid_dry_50hz.csv"
+        summary = run_closed_loop(target_cm=30.0, duration_s=4.0, out_csv=out_csv, dry_run=True)
+        assert summary["rate_hz"] == 50.0 and summary["safety_stop"] == "none"
+        res = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "check_log.py"), str(out_csv), "--rate", "50"],
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 0, res.stdout + res.stderr
+        try:
+            run_closed_loop(target_cm=30.0, duration_s=1.0, out_csv=Path(tmpdir) / "x.csv", rate_hz=60.0, dry_run=True)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("60 Hz must be rejected (IMX708 full-FOV max 56 fps)")
+
+
 if __name__ == "__main__":
     test_all_10_to_40cm_closed_loop_setpoints()
     test_battery_thrust_mismatch_robustness()
     test_positive_control_gain_clamping()
     test_end_to_end_dry_run_and_check_log()
     test_positive_control_safety_interlocks()
+    test_50hz_rate_scaling_and_limits()
     print("PASS: test_pid.py all setpoint, robustness, clamping, check_log, and safety tests passed")
