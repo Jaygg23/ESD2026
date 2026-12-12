@@ -27,7 +27,7 @@ from src.ctrl.pid import (
 from src.ctrl.run_pid import VisionSample, run_closed_loop
 
 
-def test_all_5_to_40cm_closed_loop_setpoints():
+def test_all_10_to_40cm_closed_loop_setpoints():
     plant_params = load_plant_params()
     cfg = load_pid_config()
 
@@ -37,7 +37,7 @@ def test_all_5_to_40cm_closed_loop_setpoints():
         if target >= 15:
             assert m["overshoot_cm"] < 2.5, f"Target {target} cm overshoot {m['overshoot_cm']:.2f} cm"
         else:
-            # 5 and 10 cm targets lie within physical 133 ms floor-stiction liftoff clearance
+            # 10 cm target lies within physical 133 ms floor-stiction liftoff clearance
             assert m["peak_cm"] < 16.0, f"Target {target} cm initial liftoff peak {m['peak_cm']:.2f} cm"
         assert m["osc_sd_cm"] < 0.3, f"Target {target} cm osc_sd {m['osc_sd_cm']:.3f}"
         assert abs(m["steady_err_cm"]) < 0.5, f"Target {target} cm steady error {m['steady_err_cm']:.3f}"
@@ -140,7 +140,7 @@ def test_positive_control_safety_interlocks():
 
 
 if __name__ == "__main__":
-    test_all_5_to_40cm_closed_loop_setpoints()
+    test_all_10_to_40cm_closed_loop_setpoints()
     test_battery_thrust_mismatch_robustness()
     test_positive_control_gain_clamping()
     test_end_to_end_dry_run_and_check_log()

@@ -39,6 +39,9 @@ class PlantParams:
     air_gamma: float = 1.40
     v_air_max: float = 650.0
     height_loss_per_cm: float = 0.0025
+    # v4: extra airflow loss above high_loss_start_cm (true cm); 0.0 keeps the legacy fitted behaviour
+    high_loss_start_cm: float = 28.0
+    high_loss_per_cm: float = 0.0
     drag_coeff: float = 0.0040
     floor_stiction_accel: float = 260.0
     sensor_noise_cm: float = 0.0
@@ -63,6 +66,8 @@ def load_plant_params(path: Path | str = DEFAULT_PLANT_PARAMS_PATH) -> PlantPara
         air_gamma=float(d["air_gamma"]),
         v_air_max=float(d["v_air_max"]),
         height_loss_per_cm=float(d["height_loss_per_cm"]),
+        high_loss_start_cm=float(d.get("high_loss_start_cm", 28.0)),
+        high_loss_per_cm=float(d.get("high_loss_per_cm", 0.0)),
         drag_coeff=float(d["drag_coeff"]),
         floor_stiction_accel=float(d["floor_stiction_accel"]),
         sensor_noise_cm=float(d.get("sensor_noise_cm", 0.0)),
@@ -104,10 +109,17 @@ class BallLevitationPlant:
         self._delay_buf = deque([self.w_fan] * max(1, p.delay_ticks + 1))
         return self.h_cm
 
+    def height_attenuation(self, height_cm: float) -> float:
+        """Airflow attenuation factor along the tube (single definition shared by plant and controller)."""
+        p = self.params
+        loss = p.height_loss_per_cm * max(0.0, height_cm - p.h_rest_cm)
+        loss += p.high_loss_per_cm * max(0.0, height_cm - p.high_loss_start_cm)
+        return max(0.2, 1.0 - loss)
+
     def _duty_for_air_velocity(self, v_req_cm_s: float, height_cm: float) -> float:
         """Invert steady airflow curve for desired vertical air velocity at height_cm."""
         p = self.params
-        h_atten = max(0.2, 1.0 - p.height_loss_per_cm * max(0.0, height_cm - p.h_rest_cm))
+        h_atten = self.height_attenuation(height_cm)
         eff_ratio = max(0.0, min(1.0, v_req_cm_s / max(1e-6, p.v_air_max * h_atten)))
         norm_w = eff_ratio ** (1.0 / max(0.2, p.air_gamma))
         w_eq = p.w_dead + (1.0 - p.w_dead) * norm_w
@@ -147,7 +159,7 @@ class BallLevitationPlant:
             w = max(0.0, min(1.0, w))
 
             w_drive = max(0.0, w - p.w_dead) / denom_w
-            h_atten = max(0.2, 1.0 - p.height_loss_per_cm * max(0.0, h - p.h_rest_cm))
+            h_atten = self.height_attenuation(h)
             v_air = p.v_air_max * (w_drive ** p.air_gamma) * h_atten
 
             rel_v = v_air - v
@@ -360,7 +372,7 @@ def main() -> int:
 
     params, rmses = fit_plant_to_csvs(args.fit)
     plant = BallLevitationPlant(params)
-    hover_table = {str(h): round(plant.hover_duty_for_height(float(h)), 4) for h in range(5, 41, 5)}
+    hover_table = {str(h): round(plant.hover_duty_for_height(float(h)), 4) for h in range(10, 41, 5)}
     meta = {
         "fitted_logs": [str(x) for x in args.fit],
         "per_log_rmse_cm": {k: round(v, 3) for k, v in rmses.items()},
@@ -370,7 +382,7 @@ def main() -> int:
     save_plant_params(params, args.out, metadata=meta)
     print(f"Saved fitted parameters to {args.out}")
     print("Per-log RMSE [cm]:", meta["per_log_rmse_cm"], f"| mean={meta['mean_rmse_cm']:.3f} cm")
-    print("Equilibrium hover duty table [5..40 cm]:", hover_table)
+    print("Equilibrium hover duty table [10..40 cm]:", hover_table)
     return 0
 
 

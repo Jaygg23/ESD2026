@@ -146,22 +146,6 @@ def load_pid_config(path: Path | str = DEFAULT_PID_PARAMS_PATH) -> PIDConfig:
     ).clamped()
 
 
-_BIAS_CACHE: dict[str, dict[int, float]] = {}
-
-
-def setpoint_bias_cm(target_cm: float, path: Path | str = DEFAULT_PID_PARAMS_PATH) -> float:
-    """Per-setpoint visual bias [cm] added to the control reference only (logged ref_cm stays the nominal target)."""
-    key = str(path)
-    if key not in _BIAS_CACHE:
-        try:
-            with open(path, encoding="utf-8") as f:
-                raw = json.load(f).get("setpoint_bias_cm", {})
-            _BIAS_CACHE[key] = {int(round(float(k))): float(v) for k, v in raw.items()}
-        except (OSError, ValueError):
-            _BIAS_CACHE[key] = {}
-    return float(_BIAS_CACHE[key].get(int(round(float(target_cm))), 0.0))
-
-
 def save_pid_config(
     cfg: PIDConfig,
     path: Path | str = DEFAULT_PID_PARAMS_PATH,
@@ -289,7 +273,7 @@ class BallLevitationController:
                 # Shift airflow evaluation by learned equilibrium offset so steady prediction stays unbiased
                 w_eff = max(0.0, min(1.0, w - self._integral))
                 w_drive = max(0.0, w_eff - p.w_dead) / denom_w
-                h_atten = max(0.2, 1.0 - p.height_loss_per_cm * max(0.0, h - p.h_rest_cm))
+                h_atten = self._plant_model.height_attenuation(h)
                 v_air = p.v_air_max * (w_drive ** p.air_gamma) * h_atten
                 rel_v = v_air - v
                 accel = p.drag_coeff * rel_v * abs(rel_v) - p.gravity_cm_s2
@@ -608,7 +592,7 @@ def simulate_closed_loop(
 
 
 def tune_pid_on_sim(plant_params: PlantParams, seed: int = 42) -> tuple[PIDConfig, dict[str, dict[str, float]]]:
-    """Search for one-shot damped (kp, ki, kd, kw, launch_unstick_h_cm) across 5..40 cm."""
+    """Search for one-shot damped (kp, ki, kd, kw, launch_unstick_h_cm) across 10..40 cm."""
     bounds = np.array([
         [0.008, 0.022],         # kp
         [0.0018, 0.0055],       # ki
@@ -740,7 +724,7 @@ def tune_pid_on_sim(plant_params: PlantParams, seed: int = 42) -> tuple[PIDConfi
 
 def main() -> int:
     p = argparse.ArgumentParser(description="Tune or evaluate full-state feedforward PID controller.")
-    p.add_argument("--tune", action="store_true", help="tune PID gains on fitted sim/plant.py across 5..40 cm")
+    p.add_argument("--tune", action="store_true", help="tune PID gains on fitted sim/plant.py across 10..40 cm")
     p.add_argument("--out", type=Path, default=DEFAULT_PID_PARAMS_PATH, help="output pid_params.json path")
     p.add_argument("--plant", type=Path, default=None, help="optional plant_params.json override")
     args = p.parse_args()

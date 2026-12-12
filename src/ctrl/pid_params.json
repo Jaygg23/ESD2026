@@ -1,7 +1,7 @@
 {
   "kp": 0.026,
-  "ki": 0.0042,
-  "kd": 0.0068,
+  "ki": 0.0045,
+  "kd": 0.01,
   "kw": 1.897480060596558,
   "ff_offset": 0.0,
   "launch_duty": 1.0,
@@ -15,7 +15,7 @@
   "floor_u_min": 0.78,
   "int_band_cm": 12.0,
   "int_vmax_cm_s": 8.0,
-  "int_limit": 0.1,
+  "int_limit": 0.15,
   "vel_lpf_alpha": 0.55,
   "glide_rate_cm_s": 14.0,
   "glide_tau_s": 0.55,
@@ -27,9 +27,6 @@
   "cushion_h_cm": 4.3,
   "cushion_v_cm_s": -1.5,
   "cushion_margin": 0.008,
-  "setpoint_bias_cm": {
-    "15": 1.0
-  },
   "tune_metadata": {
     "nominal_5_to_40cm": {
       "5": {

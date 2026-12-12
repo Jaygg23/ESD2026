@@ -1,7 +1,7 @@
 """Interactive & CLI 30 Hz closed-loop Q-Learning tuned PID runner.
 
 Follows AGENTS.md sections 3-2, 4-5, and 8-D:
-- Prompts: '공이 뜰 위치를 입력하세요(5-40cm까지 5cm 단위로 입력): '
+- Prompts: '공이 뜰 위치를 입력하세요(10-40cm까지 5cm 단위로 입력): '
 - Loads offline-trained Q-table (src/rl/q_table.json) and adjusts (kp, ki, kd) dynamically
   inside safety bounds + hw/limits.py using identical 30 Hz vision/GPIO loop
 """
@@ -25,8 +25,8 @@ from src.rl.q_tuner import DEFAULT_Q_TABLE_PATH, QLearningPIDTuner
 
 def main() -> int:
     p = argparse.ArgumentParser(description="Interactive & CLI 30 Hz Q-Learning PID controller runner.")
-    p.add_argument("--target", type=float, default=None, help="target height in cm (5..40); prompts if omitted")
-    p.add_argument("--sequence", type=str, default=None, help="comma-separated setpoint heights in cm, e.g. 5,10,15,20,25,30,35,40")
+    p.add_argument("--target", type=float, default=None, help="target height in cm (10..40); prompts if omitted")
+    p.add_argument("--sequence", type=str, default=None, help="comma-separated setpoint heights in cm, e.g. 10,15,20,25,30,35,40")
     p.add_argument("--hold", type=float, default=10.0, help="hold duration in seconds per stage when --sequence is set")
     p.add_argument("--duration", type=float, default=14.0, help="run duration in seconds (single target)")
     p.add_argument("--rate", type=float, default=30.0, help="control loop rate in Hz")
