@@ -91,7 +91,7 @@ def test_equilibrium_hover_duty():
     det_params = PlantParams(**{**params.to_dict(), "sensor_noise_cm": 0.0})
     plant = BallLevitationPlant(det_params)
 
-    for target_cm in (5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0):
+    for target_cm in (10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0):
         u_eq = plant.hover_duty_for_height(target_cm)
         plant.reset(h_cm=target_cm, v_cm_s=0.0, w_fan=u_eq)
         for _ in range(90):  # 3.0 s @ 30 Hz

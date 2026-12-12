@@ -42,6 +42,9 @@
       "30": 0.808,
       "35": 0.8085,
       "40": 0.8089
-    }
-  }
+    },
+    "v4_note": "2026-12-12: high_loss_* added by hand (ASSUMPTION, not refit): above 28 cm true height extra airflow loss 0.0035/cm so hover duty rises 0.81 (28 cm) -> 0.84 (40 cm), matching student feedback that 30-40 cm needs more thrust. Fitted params untouched. Verify on hardware."
+  },
+  "high_loss_start_cm": 28.0,
+  "high_loss_per_cm": 0.0035
 }

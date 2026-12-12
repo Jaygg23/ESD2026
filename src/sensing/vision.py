@@ -280,8 +280,8 @@ class BallDetector:
         cv2.drawContours(vis, cnts, -1, (0, 230, 255), thick)
 
         # Draw centerline and 5 cm ticks (0..40 cm)
-        u_start, v_start = self.calib.height_cm_to_pixel(0.0)
-        u_end, v_end = self.calib.height_cm_to_pixel(40.0)
+        u_start, v_start = self.calib.height_cm_to_pixel(0.0, ruler=True)
+        u_end, v_end = self.calib.height_cm_to_pixel(40.0, ruler=True)
         cv2.line(
             vis,
             (int(round(u_start)), int(round(v_start))),
@@ -292,7 +292,7 @@ class BallDetector:
         eh_u, eh_v = self.calib.axis_unit_vec
         perp_u, perp_v = -eh_v, eh_u
         for cm in range(0, 41, 5):
-            uc, vc = self.calib.height_cm_to_pixel(float(cm))
+            uc, vc = self.calib.height_cm_to_pixel(float(cm), ruler=True)
             p1 = (int(round(uc - tick_half * perp_u)), int(round(vc - tick_half * perp_v)))
             p2 = (int(round(uc + tick_half * perp_u)), int(round(vc + tick_half * perp_v)))
             cv2.line(vis, p1, p2, (255, 110, 0), thick)

@@ -36,6 +36,34 @@ class TubeCalibration:
     homography_c: float | None = None
     crop_uv_bounds: tuple[int, int, int, int] | None = None
     tube_half_width_top_px: float | None = None
+    # Monotone (homography_reading_cm, true_ball_center_cm) pairs measured by eye against the ruler (v4 spec).
+    height_correction_points: tuple[tuple[float, float], ...] | None = None
+
+    def _reading_to_true_cm(self, reading_cm: float) -> float:
+        pts = self.height_correction_points
+        if not pts:
+            return reading_cm
+        if reading_cm <= pts[0][0]:
+            return reading_cm + (pts[0][1] - pts[0][0])
+        if reading_cm >= pts[-1][0]:
+            return reading_cm + (pts[-1][1] - pts[-1][0])
+        for (r0, t0), (r1, t1) in zip(pts, pts[1:]):
+            if reading_cm <= r1:
+                return t0 + (t1 - t0) * (reading_cm - r0) / (r1 - r0)
+        return reading_cm
+
+    def _true_to_reading_cm(self, true_cm: float) -> float:
+        pts = self.height_correction_points
+        if not pts:
+            return true_cm
+        if true_cm <= pts[0][1]:
+            return true_cm - (pts[0][1] - pts[0][0])
+        if true_cm >= pts[-1][1]:
+            return true_cm - (pts[-1][1] - pts[-1][0])
+        for (r0, t0), (r1, t1) in zip(pts, pts[1:]):
+            if true_cm <= t1:
+                return r0 + (r1 - r0) * (true_cm - t0) / (t1 - t0)
+        return true_cm
 
     @property
     def axis_unit_vec(self) -> tuple[float, float]:
@@ -78,13 +106,18 @@ class TubeCalibration:
             denom = c * s_px + 1.0
             if abs(denom) < 1e-6:
                 raise ValueError(f"Singular homography denominator at s_px={s_px}")
-            return (self.homography_a * s_px + b) / denom
+            return self._reading_to_true_cm((self.homography_a * s_px + b) / denom)
         if self.px_per_cm <= 0:
             raise ValueError(f"px_per_cm must be positive, got {self.px_per_cm}")
-        return s_px / self.px_per_cm
+        return self._reading_to_true_cm(s_px / self.px_per_cm)
 
-    def height_cm_to_pixel(self, height_cm: float) -> tuple[float, float]:
-        """Convert physical height h [cm] back to centerline image pixel (u_px, v_px)."""
+    def height_cm_to_pixel(self, height_cm: float, ruler: bool = False) -> tuple[float, float]:
+        """Convert physical height h [cm] back to centerline image pixel (u_px, v_px).
+
+        ruler=True skips the true-height correction and returns the pixel of the printed ruler tick itself.
+        """
+        if not ruler:
+            height_cm = self._true_to_reading_cm(height_cm)
         eh_u, eh_v = self.axis_unit_vec
         if self.homography_a is not None:
             b = self.homography_b if self.homography_b is not None else 0.0
@@ -139,6 +172,7 @@ def load_calibration(path: Path | str = DEFAULT_CALIB_PATH) -> TubeCalibration:
     homo = d.get("homography_s_to_h")
     crop = d.get("crop_uv_bounds")
     taper = d.get("tube_half_width_top_px")
+    corr = d.get("height_correction_points")
     return TubeCalibration(
         frame_width=int(d["frame_width"]),
         frame_height=int(d["frame_height"]),
@@ -159,4 +193,7 @@ def load_calibration(path: Path | str = DEFAULT_CALIB_PATH) -> TubeCalibration:
         homography_c=float(homo[2]) if homo is not None else None,
         crop_uv_bounds=tuple(int(x) for x in crop) if crop is not None else None,
         tube_half_width_top_px=float(taper) if taper is not None else None,
+        height_correction_points=(
+            tuple((float(a), float(b)) for a, b in corr) if corr else None
+        ),
     )

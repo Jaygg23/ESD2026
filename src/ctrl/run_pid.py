@@ -1,7 +1,7 @@
 """Interactive & CLI 30 Hz closed-loop PID controller runner for 1D ball levitation.
 
 Follows AGENTS.md sections 3-2, 4-5, and 8-D:
-- Prompts: '공이 뜰 위치를 입력하세요(5-40cm까지 5cm 단위로 입력): '
+- Prompts: '공이 뜰 위치를 입력하세요(10-40cm까지 5cm 단위로 입력): '
 - Uses zero-drop ROI-only PiCameraStream readout + alpha-beta estimator + feedforward PID
 - Enforces over_height, lost_ball, stall_timeout safety interlocks from hw/limits.py
 """
@@ -39,7 +39,6 @@ from src.ctrl.pid import (
     PIDConfig,
     compute_step_metrics,
     load_pid_config,
-    setpoint_bias_cm,
 )
 from src.sensing.vision import HeightStateEstimator
 
@@ -51,11 +50,11 @@ class VisionSample:
     proc_ms: float
 
 
-PROMPT_TEXT = "공이 뜰 위치를 입력하세요(5-40cm까지 5cm 단위로 입력): "
+PROMPT_TEXT = "공이 뜰 위치를 입력하세요(10-40cm까지 5cm 단위로 입력): "
 
 
 def prompt_target_cm() -> float:
-    """Prompt user interactively for a target height in VALID_SETPOINTS_CM (5..40 by 5)."""
+    """Prompt user interactively for a target height in VALID_SETPOINTS_CM (10..40 by 5)."""
     valid_set = set(VALID_SETPOINTS_CM)
     while True:
         raw = input(PROMPT_TEXT).strip()
@@ -247,7 +246,7 @@ def run_closed_loop(
                     w_hat = ctrl.w_hat
                 else:
                     step = ctrl.update(
-                        ramped_ref_cm + setpoint_bias_cm(active_ref_cm), h_est_cm, v_est_cm_s, dt=dt
+                        ramped_ref_cm, h_est_cm, v_est_cm_s, dt=dt
                     )
                     u_cmd = step.u_cmd
                     err_cm = step.err_cm
@@ -430,7 +429,7 @@ def run_closed_loop(
 
 def main() -> int:
     p = argparse.ArgumentParser(description="Interactive & CLI 30 Hz closed-loop ball levitation controller.")
-    p.add_argument("--target", type=float, default=None, help="target height in cm (5..40); prompts if omitted")
+    p.add_argument("--target", type=float, default=None, help="target height in cm (10..40); prompts if omitted")
     p.add_argument("--duration", type=float, default=12.0, help="run duration in seconds")
     p.add_argument("--rate", type=float, default=30.0, help="control loop rate in Hz")
     p.add_argument("--out", type=Path, default=None, help="output CSV path")
