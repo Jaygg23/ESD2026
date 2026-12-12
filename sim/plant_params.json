@@ -1,14 +1,14 @@
 {
   "h_rest_cm": 2.481,
   "h_max_cm": 45.0,
-  "tau_up_s": 0.7678955892116242,
-  "tau_down_s": 0.28647471877245867,
-  "delay_ticks": 3,
+  "tau_up_s": 0.9506,
+  "tau_down_s": 0.6083,
+  "delay_ticks": 1,
   "w_dead": 0.13521446607791632,
   "air_gamma": 1.000281964373238,
-  "v_air_max": 558.4576420507345,
-  "height_loss_per_cm": -0.0012,
-  "drag_coeff": 0.005238467739393843,
+  "v_air_max": 400.0,
+  "height_loss_per_cm": -0.00117,
+  "drag_coeff": 0.009825,
   "floor_stiction_accel": 287.99418636255035,
   "sensor_noise_cm": 0.0,
   "gravity_cm_s2": 981.0,
@@ -43,7 +43,8 @@
       "35": 0.8085,
       "40": 0.8089
     },
-    "v4_note": "2026-12-12 18:10 (rev 3): earlier high_loss assumption REMOVED (backwards: hardware hover duty FALLS with height, ~0.815 @10 cm -> ~0.765 @40 cm). height_loss_per_cm hand-set to -0.0012 (airflow gain with height; hover 0.799@10, 0.777@40) keeping the fitted v_air_max so sweep replay RMSE stays < 5 cm. The remaining mismatch is absorbed by the integral (tests/test_pid.py::test_model_mismatch_hover_duty_slope_converges)."
+    "v4_note": "2026-12-12 18:10 (rev 3): earlier high_loss assumption REMOVED (backwards: hardware hover duty FALLS with height, ~0.815 @10 cm -> ~0.765 @40 cm). height_loss_per_cm hand-set to -0.0012 (airflow gain with height; hover 0.799@10, 0.777@40) keeping the fitted v_air_max so sweep replay RMSE stays < 5 cm. The remaining mismatch is absorbed by the integral (tests/test_pid.py::test_model_mismatch_hover_duty_slope_converges).",
+    "v6_note": "2026-12-12 18:40: dynamics re-identified from 21 closed-loop 50 Hz Pi hold logs (true-height domain, multiple shooting over 0.96 s windows, Nelder-Mead): tau_up 0.95 s, tau_down 0.61 s, v_air_max 400, drag 0.00983, height_loss -0.00117, delay 2 ticks @50 Hz (= 1 tick @30 Hz). 1 s-ahead prediction RMSE 4.55 -> 2.65 cm. Open-loop sweep logs (reading-domain, 30 Hz) keep their own fit in plant_params_sweep_fit.json."
   },
   "high_loss_start_cm": 28.0,
   "high_loss_per_cm": 0.0
