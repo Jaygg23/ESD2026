@@ -109,6 +109,7 @@ class EstimatorNode(Node):
 class ControllerNode(Node):
     def __init__(self, rate_hz: float, cfg):
         super().__init__("controller_node")
+        self.stopped = False
         self.core = ControllerCore(cfg, rate_hz)
         self.pub_cmd = self.create_publisher(Float64MultiArray, "/fan/duty_cmd", SENSOR_QOS)
         self.pub_dbg = self.create_publisher(Float64MultiArray, "/control/debug", SENSOR_QOS)
@@ -126,6 +127,7 @@ class ControllerNode(Node):
 
     def cb_estop(self, m: String) -> None:
         self.core.estop = True
+        self.stopped = True
 
     def cb(self, m: Float64MultiArray) -> None:
         t, tick, det, h, h_est, v_est, applied = m.data[:7]
@@ -229,6 +231,7 @@ def main() -> int:
     ap.add_argument("--no-profile", action="store_true")
     ap.add_argument("--pick", type=str, default=None, help='e.g. "35=3,40=1"')
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--group", choices=("all", "sense", "control"), default="all", help="which nodes this process hosts (split over 2 processes to use 2 CPU cores)")
     args = ap.parse_args()
 
     picks = dict(x.split("=") for x in args.pick.split(",")) if args.pick else {}
@@ -237,15 +240,15 @@ def main() -> int:
     out = args.out or Path(f"logs/ros_{args.target}cm_{time.strftime('%H%M%S')}.csv")
 
     rclpy.init()
-    nodes = [
-        VisionNode(),
-        EstimatorNode(args.rate),
-        ControllerNode(args.rate, cfg),
-        QTunerNode(args.rate, q_on),
-        FanDriverNode(),
-        SupervisorNode(args.rate, float(args.target), args.duration, out),
-    ]
-    sup = nodes[-1]
+    nodes = []
+    sup = None
+    if args.group in ("all", "sense"):
+        nodes += [VisionNode(), EstimatorNode(args.rate)]
+    if args.group in ("all", "control"):
+        nodes += [ControllerNode(args.rate, cfg), QTunerNode(args.rate, q_on), FanDriverNode()]
+    if args.group in ("all", "sense"):
+        sup = SupervisorNode(args.rate, float(args.target), args.duration, out)
+        nodes.append(sup)
     ex = SingleThreadedExecutor()
     for n in nodes:
         ex.add_node(n)
@@ -255,8 +258,11 @@ def main() -> int:
         t0 = time.time()
         while time.time() - t0 < args.duration + 15.0:
             time.sleep(0.05)
-            if sup.reason != "none":
+            if sup is not None and sup.reason != "none":
                 time.sleep(0.5)  # let the estop command reach the host
+                break
+            if sup is None and any(getattr(n, "stopped", False) for n in nodes):
+                time.sleep(0.3)
                 break
         ex.shutdown()
 
@@ -264,12 +270,13 @@ def main() -> int:
     try:
         ex.spin()
     finally:
-        sup.write_log()
-        print(f"[ros] stop={sup.reason} samples={len(sup.rows)} log={out}", flush=True)
+        if sup is not None:
+            sup.write_log()
+            print(f"[ros] stop={sup.reason} samples={len(sup.rows)} log={out}", flush=True)
         for n in nodes:
             n.destroy_node()
         rclpy.shutdown()
-    return 0 if sup.reason in ("done", "none") else 1
+    return 0 if sup is None or sup.reason in ("done", "none") else 1
 
 
 if __name__ == "__main__":
