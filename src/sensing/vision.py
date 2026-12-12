@@ -47,7 +47,14 @@ class HeightStateEstimator:
         max_jump_cm: float = 6.5,
         dt_default: float = 1.0 / 30.0,
         max_consecutive_rejects: int = 3,
+        rate_hz: float = 30.0,
     ):
+        # alpha/beta were tuned at 30 Hz: keep the same time response at other rates
+        k = float(rate_hz) / 30.0
+        if abs(k - 1.0) > 1e-9:
+            alpha = 1.0 - (1.0 - float(alpha)) ** (1.0 / k)
+            beta = float(beta) / (k * k)
+            dt_default = 1.0 / float(rate_hz)
         self.alpha = float(alpha)
         self.beta = float(beta)
         self.max_jump_cm = float(max_jump_cm)
@@ -371,7 +378,10 @@ class PiCameraStream:
         cgains = tuple(float(x) for x in meta.get("ColourGains", (1.9, 2.0)))
         # Ensure exposure fits comfortably inside frame period
         max_exp_us = int(self.frame_period_us * 0.85)
-        exp_us = min(exp_us, max_exp_us)
+        if exp_us > max_exp_us:
+            # Shorter exposure at a higher frame rate: trade it for analogue gain to keep the HSV brightness
+            gain = min(16.0, gain * exp_us / max_exp_us)
+            exp_us = max_exp_us
 
         self.picam2.set_controls(
             {

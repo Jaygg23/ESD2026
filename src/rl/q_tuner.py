@@ -26,12 +26,14 @@ from hw.limits import (
     FAN_MAX_DUTY,
     FAN_MAX_SLEW_PER_STEP,
     FAN_MIN_DUTY,
+    CONTROL_RATE_HZ,
+    REFERENCE_RATE_HZ,
     KD_BOUNDS,
     KI_BOUNDS,
     KP_BOUNDS,
     clamp,
 )
-from sim.plant import BallLevitationPlant, PlantParams, load_plant_params
+from sim.plant import BallLevitationPlant, PlantParams, load_plant_params, scale_delay_to_rate
 from src.ctrl.pid import (
     DEFAULT_PID_PARAMS_PATH,
     BallLevitationController,
@@ -44,13 +46,13 @@ DEFAULT_Q_TABLE_PATH = Path(__file__).resolve().parent / "q_table.json"
 
 # 7 discrete Markovian PID gain presets: (kp, ki, kd) all strictly inside hw/limits.py
 GAIN_PRESETS: tuple[tuple[float, float, float], ...] = (
-    (0.0220, 0.0036, 0.0053),  # 0: Baseline balanced
-    (0.0280, 0.0034, 0.0072),  # 1: Medium stiffness precision hover
-    (0.0320, 0.0036, 0.0082),  # 2: High stiffness hover
-    (0.0360, 0.0036, 0.0092),  # 3: Turbulence suppression hover
-    (0.0400, 0.0036, 0.0102),  # 4: Strong disturbance recovery
-    (0.0440, 0.0036, 0.0112),  # 5: Max stiffness matched damping
-    (0.0360, 0.0045, 0.0095),  # 6: Fast warmup/drift integral + matched damping
+    (0.0300, 0.0045, 0.0130),  # 0: Soft (low noise gain)
+    (0.0340, 0.0050, 0.0150),  # 1: Medium-soft
+    (0.0400, 0.0055, 0.0180),  # 2: Baseline v4 (pid_params.json)
+    (0.0460, 0.0060, 0.0210),  # 3: Stiff, matched damping
+    (0.0520, 0.0065, 0.0240),  # 4: Strong disturbance recovery
+    (0.0400, 0.0085, 0.0180),  # 5: Sag compensation (integral-heavy)
+    (0.0460, 0.0095, 0.0210),  # 6: Stiff + integral-heavy
 )
 ACTIONS = GAIN_PRESETS
 N_ACTIONS = len(GAIN_PRESETS)
@@ -180,6 +182,7 @@ class QLearningPIDTuner:
         self._last_state: int | None = None
         self._last_action: int | None = None
         self.n_updates: int = 0
+        self.rate_hz: float = REFERENCE_RATE_HZ
 
     def reset(self) -> None:
         self._win_err.clear()
@@ -234,7 +237,8 @@ class QLearningPIDTuner:
         self._win_h.append(float(h_est_cm))
         self._win_v.append(float(v_est_cm_s))
 
-        if len(self._win_err) < self.config.update_interval_ticks:
+        interval = max(2, int(round(self.config.update_interval_ticks * self.rate_hz / REFERENCE_RATE_HZ)))
+        if len(self._win_err) < interval:
             return {"updated": False, "state": None, "action": None, "reward": None}
 
         mean_abs_err = float(np.mean(np.abs(self._win_err)))
@@ -317,20 +321,25 @@ def simulate_disturbed_episode(
 ) -> tuple[dict[str, float], float]:
     """Run stochastic disturbed simulation matching hardware turbulence & slew limits."""
     rng = np.random.default_rng(seed)
+    rate_k = rate_hz / REFERENCE_RATE_HZ
     p_sim = PlantParams(
         **{
             **plant_params.to_dict(),
             "v_air_max": plant_params.v_air_max * float(thrust_scale),
-            "delay_ticks": max(0, plant_params.delay_ticks + int(extra_delay_ticks)),
+            "delay_ticks": max(
+                0, scale_delay_to_rate(plant_params, rate_hz).delay_ticks + int(round(extra_delay_ticks * rate_k))
+            ),
             "sensor_noise_cm": float(sensor_noise_cm),
         }
     )
+    slew = FAN_MAX_SLEW_PER_STEP / rate_k
     plant = BallLevitationPlant(p_sim, seed=seed)
     plant.reset()
 
-    ctrl = BallLevitationController(pid_cfg, plant_params)
+    ctrl = BallLevitationController(pid_cfg, plant_params, rate_hz=rate_hz)
     ctrl.reset(w_init=0.0)
     if tuner is not None:
+        tuner.rate_hz = rate_hz
         tuner.reset()
 
     dt = 1.0 / rate_hz
@@ -355,24 +364,25 @@ def simulate_disturbed_episode(
             h_meas = plant.h_cm
         else:
             # OU random walk + low-frequency tube turbulence mirroring ~0.8-1.1 cm real oscillation
-            gust += (-dt / 0.45) * gust + float(rng.normal(0.0, 0.011 * disturbance_scale))
+            gust += (-dt / 0.45) * gust + float(rng.normal(0.0, 0.011 * disturbance_scale / math.sqrt(rate_k)))
             wave = disturbance_scale * (
                 0.012 * math.sin(2.0 * math.pi * 0.85 * t + phase1)
                 + 0.008 * math.sin(2.0 * math.pi * 1.45 * t + phase2)
             )
             duty_disturbed = max(0.0, min(1.0, applied + gust + wave))
             h_meas = plant.step(duty_disturbed, dt=dt)
-            v_est = 0.55 * ((h_meas - h_meas_prev) / dt) + 0.45 * v_est
+            a_v = 1.0 - (1.0 - 0.55) ** (1.0 / rate_k)
+            v_est = a_v * ((h_meas - h_meas_prev) / dt) + (1.0 - a_v) * v_est
             h_meas_prev = h_meas
 
         step = ctrl.update(target_cm, h_meas, v_est, dt=dt)
         u_tgt, _ = clamp(step.u_cmd, FAN_MIN_DUTY, FAN_MAX_DUTY, "rl_sim_duty")
         if u_tgt > 0.0:
             delta = u_tgt - applied
-            if delta > FAN_MAX_SLEW_PER_STEP:
-                applied += FAN_MAX_SLEW_PER_STEP
-            elif delta < -FAN_MAX_SLEW_PER_STEP:
-                applied -= FAN_MAX_SLEW_PER_STEP
+            if delta > slew:
+                applied += slew
+            elif delta < -slew:
+                applied -= slew
             else:
                 applied = u_tgt
         else:
@@ -406,6 +416,7 @@ def evaluate_policy_replicated(
     seeds: Sequence[int] = (101, 202, 303, 404, 505),
     thrust_scales: Sequence[float] = (0.985, 1.000, 1.015, 1.030, 1.040),
     disturbance_scale: float = 1.0,
+    eval_rate_hz: float = CONTROL_RATE_HZ,
 ) -> dict[str, dict[str, float]]:
     """Evaluate controller across n>=3 independent disturbance seeds (AGENTS.md section 4-6)."""
     rows: list[dict[str, float]] = []
@@ -413,6 +424,7 @@ def evaluate_policy_replicated(
         ts_scale = float(thrust_scales[i % len(thrust_scales)])
         extra_d = 1 if (i % 4 == 3) else 0
         m, _ = simulate_disturbed_episode(
+            rate_hz=eval_rate_hz,
             target_cm=target_cm,
             pid_cfg=pid_cfg,
             plant_params=plant_params,
@@ -446,6 +458,7 @@ def train_q_tuner(
     plant_params: PlantParams | None = None,
     pid_cfg: PIDConfig | None = None,
     tuner_cfg: QTunerConfig | None = None,
+    train_disturbance: float = 0.5,
 ) -> tuple[QLearningPIDTuner, dict[str, object]]:
     """Train offline Q-learning PID tuner over randomized sim/plant.py episodes."""
     p_params = plant_params or load_plant_params()
@@ -454,7 +467,7 @@ def train_q_tuner(
     tuner = QLearningPIDTuner(config=q_cfg)
     rng = np.random.default_rng(seed)
 
-    targets = (10.0, 15.0, 20.0, 25.0, 30.0)
+    targets = (10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0)
     rewards_hist: list[float] = []
 
     for ep in range(episodes):
@@ -472,8 +485,9 @@ def train_q_tuner(
             seed=int(rng.integers(1, 1_000_000)),
             thrust_scale=t_scale,
             extra_delay_ticks=extra_d,
-            disturbance_scale=1.0,
+            disturbance_scale=train_disturbance,
             sensor_noise_cm=0.08,
+            rate_hz=CONTROL_RATE_HZ,
             training=True,
             epsilon=eps,
         )

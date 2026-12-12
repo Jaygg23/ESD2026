@@ -52,6 +52,14 @@ class PlantParams:
         return asdict(self)
 
 
+def scale_delay_to_rate(params: PlantParams, rate_hz: float) -> PlantParams:
+    """Re-express the transport delay (fitted at 30 Hz ticks) in ticks of another loop rate."""
+    k = float(rate_hz) / 30.0
+    if abs(k - 1.0) < 1e-9:
+        return params
+    return PlantParams(**{**params.to_dict(), "delay_ticks": max(1, int(round(params.delay_ticks * k)))})
+
+
 def load_plant_params(path: Path | str = DEFAULT_PLANT_PARAMS_PATH) -> PlantParams:
     """Load fitted plant parameters JSON into an immutable PlantParams object."""
     with open(path, encoding="utf-8") as f:

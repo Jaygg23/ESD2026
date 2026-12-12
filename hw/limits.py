@@ -11,7 +11,14 @@ FAN_PWM_FREQ_HZ = 250       # Smooth DMA PWM frequency for YDM4010S05 brushless 
 FAN_MIN_DUTY = 0.0
 FAN_MAX_DUTY = 1.0
 
-# Maximum duty change per control step at 30 Hz (prevents violent current/thrust spikes)
+# Control / vision loop rate. IMX708 full-FOV 2304x1296 mode tops out at 56.03 fps (rpicam-hello --list-cameras);
+# 60 Hz is impossible there and the 120 fps 1536x864 mode crops the tube top away. 2026-12-12 student: raise 30 -> faster.
+CONTROL_RATE_HZ = 50.0
+CAMERA_MAX_FPS = 56.0
+REFERENCE_RATE_HZ = 30.0    # rate at which tick-based constants below were tuned
+
+# Maximum duty change per control step at REFERENCE_RATE_HZ (prevents violent current/thrust spikes).
+# At other rates the driver scales it by REFERENCE_RATE_HZ / rate so the limit stays 3.6 duty/s.
 FAN_MAX_SLEW_PER_STEP = 0.12
 
 # Valid target setpoint height bounds inside visible 10-40 cm acrylic tube scale [cm]

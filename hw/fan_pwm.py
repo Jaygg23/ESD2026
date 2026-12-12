@@ -18,6 +18,7 @@ from hw.limits import (
     FAN_GPIO_BCM,
     FAN_MAX_DUTY,
     FAN_MAX_SLEW_PER_STEP,
+    REFERENCE_RATE_HZ,
     FAN_MIN_DUTY,
     FAN_PWM_FREQ_HZ,
     clamp,
@@ -31,7 +32,10 @@ class FanPWMDriver:
         freq_hz: int = FAN_PWM_FREQ_HZ,
         dry_run: bool = False,
         prefer_hardware_pwm: bool = True,
+        rate_hz: float = REFERENCE_RATE_HZ,
     ):
+        # Per-step slew scales with the loop rate so the limit in duty/s never changes
+        self.max_slew_per_step = FAN_MAX_SLEW_PER_STEP * REFERENCE_RATE_HZ / float(rate_hz)
         self.gpio_bcm = gpio_bcm
         self.freq_hz = freq_hz
         self.dry_run = dry_run
@@ -94,10 +98,10 @@ class FanPWMDriver:
         duty, was_clipped = clamp(requested_duty, FAN_MIN_DUTY, FAN_MAX_DUTY, name="fan_duty")
         if apply_slew_limit and duty > 0.0:
             delta = duty - self._current_duty
-            if delta > FAN_MAX_SLEW_PER_STEP:
-                duty = self._current_duty + FAN_MAX_SLEW_PER_STEP
-            elif delta < -FAN_MAX_SLEW_PER_STEP:
-                duty = self._current_duty - FAN_MAX_SLEW_PER_STEP
+            if delta > self.max_slew_per_step:
+                duty = self._current_duty + self.max_slew_per_step
+            elif delta < -self.max_slew_per_step:
+                duty = self._current_duty - self.max_slew_per_step
 
         self._apply_raw_duty(duty)
         self._current_duty = duty
