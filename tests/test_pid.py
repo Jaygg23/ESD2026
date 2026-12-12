@@ -32,7 +32,7 @@ def test_all_10_to_40cm_closed_loop_setpoints():
     cfg = load_pid_config()
 
     for target in VALID_SETPOINTS_CM:
-        _, _, _, m = simulate_closed_loop(float(target), cfg, plant_params, duration_s=15.0)  # 15 s: identified fan lag tau_up 0.95 s settles 40 cm at ~6 s
+        _, _, _, m = simulate_closed_loop(float(target), cfg, plant_params, duration_s=12.0)
         assert m["peak_cm"] < HEIGHT_MAX_CM, f"Target {target} cm hit ceiling: peak={m['peak_cm']:.2f}"
         if target >= 15:
             assert m["overshoot_cm"] < 2.5, f"Target {target} cm overshoot {m['overshoot_cm']:.2f} cm"
@@ -193,7 +193,7 @@ def test_50hz_rate_scaling_and_limits():
     plant_params = load_plant_params()
     cfg = load_pid_config()
     for target in VALID_SETPOINTS_CM:
-        _, _, _, m = simulate_closed_loop(float(target), cfg, plant_params, duration_s=15.0, rate_hz=50.0)
+        _, _, _, m = simulate_closed_loop(float(target), cfg, plant_params, duration_s=12.0, rate_hz=50.0)
         assert m["peak_cm"] < HEIGHT_MAX_CM
         assert m["overshoot_cm"] < 4.0 if target < 15 else m["overshoot_cm"] < 2.6, (target, m["overshoot_cm"])
         assert m["osc_sd_cm"] < 0.3 and abs(m["steady_err_cm"]) < 0.5, (target, m)
