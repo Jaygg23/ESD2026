@@ -7,10 +7,10 @@ TARGET=${1:?target cm}; DURATION=${2:?duration s}; shift 2
 SIM=""; ARGS=()
 for a in "$@"; do if [ "$a" = "--sim" ]; then SIM="--sim"; else ARGS+=("$a"); fi; done
 cd "$(dirname "$0")/.."
-python3 -m src.ros2_ball_levitation.host_bridge $SIM --max-seconds $((DURATION + 60)) &
+${PIN0:-taskset -c 0} python3 -m src.ros2_ball_levitation.host_bridge $SIM --max-seconds $((DURATION + 60)) &
 BRIDGE=$!
 sleep 2
-docker run --rm --network host -e ROS_LOCALHOST_ONLY=1 -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/ws -v "$PWD":/ws:ro -v "$PWD/logs":/ws/logs   ros:jazzy-ros-core bash -c "source /opt/ros/jazzy/setup.bash && cd /ws;   python3 -m src.ros2_ball_levitation.nodes --target $TARGET --duration $DURATION --group control ${ARGS[*]:-} &   python3 -m src.ros2_ball_levitation.nodes --target $TARGET --duration $DURATION --group sense ${ARGS[*]:-}; wait"
+docker run --rm --network host --cap-add SYS_NICE -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/ws -v "$PWD":/ws:ro -v "$PWD/logs":/ws/logs   ros:jazzy-ros-core bash -c "source /opt/ros/jazzy/setup.bash && cd /ws;   taskset -c 2 nice -n -5 python3 -m src.ros2_ball_levitation.nodes --target $TARGET --duration $DURATION --group control ${ARGS[*]:-} &   taskset -c 1 nice -n -5 python3 -m src.ros2_ball_levitation.nodes --target $TARGET --duration $DURATION --group sense ${ARGS[*]:-}; wait"
 RC=$?
 sleep 1
 kill $BRIDGE 2>/dev/null; wait $BRIDGE 2>/dev/null; sleep 0.5
