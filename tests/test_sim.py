@@ -29,7 +29,8 @@ def _sweep_rmse(csv_path: Path, params: PlantParams, start_idx: int = 0) -> floa
 
 
 def test_fitted_replay_and_perturbation_sensitivity():
-    params = load_plant_params()
+    # open-loop 30 Hz sweep logs (reading domain) are replayed with their own fit, not the 50 Hz closed-loop model
+    params = load_plant_params(ROOT / "sim" / "plant_params_sweep_fit.json")
     sweep_paths = [
         ("sweep-02", ROOT / "logs" / "2026-12-11-fan-sweep-02.csv", 0),
         ("sweep-03", ROOT / "logs" / "2026-12-11-fan-sweep-03.csv", 0),
@@ -47,6 +48,38 @@ def test_fitted_replay_and_perturbation_sensitivity():
         f"Perturbation test failed: perturbed mean RMSE {bad_mean:.2f} vs baseline {mean_rmse:.2f}"
     )
     print(f"Replay RMSEs [cm]: { {k: round(v, 3) for k, v in rmses.items()} } | bad_0.5x={bad_mean:.2f}")
+
+
+def _hold_windows_rmse(params, files, horizon=48, stride=25):
+    """Open-loop multi-step prediction from measured (h, v) with the logged applied duty (50 Hz hold logs)."""
+    k = 50.0 / 30.0
+    p = PlantParams(**{**params.to_dict(), "sensor_noise_cm": 0.0, "delay_ticks": max(1, int(round(params.delay_ticks * k)))})
+    errs = []
+    for f in files:
+        rows = list(csv.DictReader(open(f, encoding="utf-8")))
+        h = np.array([float(r["height_cm"]) for r in rows])
+        v = np.array([float(r["v_est_cm_s"]) for r in rows])
+        u = np.array([float(r["applied_duty"]) for r in rows])
+        t = np.array([float(r["t"]) for r in rows])
+        ok = np.array([r["detected"] == "1" for r in rows]) & (t > 2.5) & (u > 0)
+        for i in range(30, len(h) - horizon, stride):
+            if not ok[i : i + horizon].all():
+                continue
+            plant = BallLevitationPlant(p)
+            plant.reset(h_cm=float(h[i]), v_cm_s=float(v[i]), w_fan=float(u[i - 8 : i].mean()))
+            hp = [plant.step(float(u[i + j]), dt=0.02) for j in range(horizon)]
+            errs.append(np.array(hp) - h[i + 1 : i + 1 + horizon])
+    return float(np.sqrt(np.mean(np.concatenate(errs) ** 2)))
+
+
+def test_hold_log_prediction_and_positive_control():
+    files = sorted((ROOT / "logs").glob("2026-12-12-v5*-pi-hold50hz-*cm.csv"))
+    assert len(files) >= 7, f"expected committed 50 Hz hold logs, found {len(files)}"
+    good = _hold_windows_rmse(load_plant_params(), files)
+    old = _hold_windows_rmse(load_plant_params(ROOT / "sim" / "plant_params_sweep_fit.json"), files)
+    print(f"50 Hz hold-log 1.0 s-ahead RMSE: identified {good:.2f} cm vs sweep-fit {old:.2f} cm")
+    assert good < 4.5, good
+    assert old > 1.15 * good, (old, good)  # the check can tell a wrong model from the identified one
 
 
 def test_physics_positive_controls():
@@ -101,6 +134,7 @@ def test_equilibrium_hover_duty():
 
 if __name__ == "__main__":
     test_fitted_replay_and_perturbation_sensitivity()
+    test_hold_log_prediction_and_positive_control()
     test_physics_positive_controls()
     test_equilibrium_hover_duty()
     print("PASS: test_sim.py all fitted replay, perturbation, physics, and hover equilibrium checks passed")
