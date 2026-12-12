@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import select
+import signal
 import socket
 import sys
 import time
@@ -44,6 +45,8 @@ def main() -> int:
     if args.rate > CAMERA_MAX_FPS:
         raise SystemExit(f"rate {args.rate} exceeds camera limit {CAMERA_MAX_FPS}")
 
+    # SIGTERM (kill, docker stop, systemd) must run the `finally` that forces the fan off
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(SystemExit(0)))
     period = 1.0 / args.rate
     driver = FanPWMDriver(gpio_bcm=FAN_GPIO_BCM, freq_hz=FAN_PWM_FREQ_HZ, dry_run=args.sim, rate_hz=args.rate)
     out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
