@@ -80,6 +80,7 @@ def main() -> int:
     perf0 = time.perf_counter()
     tick = 0
     lat_ms: list[float] = []
+    sent_at: dict[float, float] = {}
     misses = 0
     try:
         while True:
@@ -106,6 +107,9 @@ def main() -> int:
             # so the ROS pipeline adds only its own latency (same ordering as run_pid.py: decide -> set_duty immediately)
             out.sendto(pack_sample(Sample(rel_t, tick, det, float(height), float(proc), float(applied))), (HOST, PORT_SAMPLE))
             t_sent = time.perf_counter()
+            sent_at[rel_t] = t_sent
+            if len(sent_at) > 50:
+                sent_at.pop(next(iter(sent_at)))
             got = False
             deadline = t_sent + args.cmd_wait
             while True:
@@ -124,8 +128,9 @@ def main() -> int:
                 if c.estop:
                     stopped = True
                 last_duty_cmd = c.duty
+                if c.t_s in sent_at:
+                    lat_ms.append((time.perf_counter() - sent_at[c.t_s]) * 1000.0)
                 if c.estop or abs(c.t_s - rel_t) < 1e-6:
-                    lat_ms.append((time.perf_counter() - t_sent) * 1000.0)
                     got = True
                     break
             if not got:
@@ -142,9 +147,10 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        if lat_ms:
-            import numpy as _np
+        import numpy as _np
 
+        print(f"[bridge] ticks={tick} cmd_misses={misses} cmds_timed={len(lat_ms)}")
+        if lat_ms:
             print(f"[bridge] ticks={tick} cmd_misses={misses} cmd_latency_ms mean={_np.mean(lat_ms):.1f} p95={_np.percentile(lat_ms,95):.1f} max={max(lat_ms):.1f}")
         try:
             driver.emergency_stop()
