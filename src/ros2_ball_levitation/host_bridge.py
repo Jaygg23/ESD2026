@@ -39,7 +39,7 @@ def main() -> int:
     ap.add_argument("--rate", type=float, default=CONTROL_RATE_HZ)
     ap.add_argument("--sim", action="store_true", help="no camera / no fan: plant simulator (dry-run driver)")
     ap.add_argument("--watchdog", type=float, default=0.2, help="seconds without a command before the fan is forced off")
-    ap.add_argument("--cmd-wait", type=float, default=0.012, help="max seconds to wait for the command of each sample")
+    ap.add_argument("--cmd-wait", type=float, default=0.017, help="max seconds to wait for the command of each sample")
     ap.add_argument("--max-seconds", type=float, default=60.0, help="hard stop of this bridge")
     args = ap.parse_args()
     if args.rate > CAMERA_MAX_FPS:
