@@ -149,9 +149,9 @@ def main() -> int:
     finally:
         import numpy as _np
 
-        print(f"[bridge] ticks={tick} cmd_misses={misses} cmds_timed={len(lat_ms)}")
+        print(f"[bridge] ticks={tick} cmd_misses={misses} cmds_timed={len(lat_ms)}", flush=True)
         if lat_ms:
-            print(f"[bridge] ticks={tick} cmd_misses={misses} cmd_latency_ms mean={_np.mean(lat_ms):.1f} p95={_np.percentile(lat_ms,95):.1f} max={max(lat_ms):.1f}")
+            print(f"[bridge] ticks={tick} cmd_misses={misses} cmd_latency_ms mean={_np.mean(lat_ms):.1f} p95={_np.percentile(lat_ms,95):.1f} max={max(lat_ms):.1f}", flush=True)
         try:
             driver.emergency_stop()
         finally:

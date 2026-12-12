@@ -14,5 +14,5 @@ docker run --rm --network host -e ROS_LOCALHOST_ONLY=1 -e PYTHONDONTWRITEBYTECOD
   ros:jazzy-ros-core bash -c "source /opt/ros/jazzy/setup.bash && cd /ws && python3 -m src.ros2_ball_levitation.nodes --target $TARGET --duration $DURATION ${ARGS[*]:-}"
 RC=$?
 sleep 1
-kill $BRIDGE 2>/dev/null; wait $BRIDGE 2>/dev/null
+kill $BRIDGE 2>/dev/null; wait $BRIDGE 2>/dev/null; sleep 0.5
 exit $RC
