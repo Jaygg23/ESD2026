@@ -25,7 +25,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import rclpy
-from rclpy.executors import MultiThreadedExecutor
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy, HistoryPolicy
 from std_msgs.msg import Float64, Float64MultiArray, String
@@ -246,22 +246,26 @@ def main() -> int:
         SupervisorNode(args.rate, float(args.target), args.duration, out),
     ]
     sup = nodes[-1]
-    ex = MultiThreadedExecutor(num_threads=4)
+    ex = SingleThreadedExecutor()
     for n in nodes:
         ex.add_node(n)
-    print(f"[ros] 6 nodes up: target={args.target} cm q={'on' if q_on else 'off'} kp={cfg.kp} ki={cfg.ki} kd={cfg.kd} out={out}")
-    try:
+    print(f"[ros] 6 nodes up: target={args.target} cm q={'on' if q_on else 'off'} kp={cfg.kp} ki={cfg.ki} kd={cfg.kd} out={out}", flush=True)
+
+    def monitor() -> None:
         t0 = time.time()
-        while rclpy.ok() and time.time() - t0 < args.duration + 10.0:
-            ex.spin_once(timeout_sec=0.05)
-            if sup.reason != "none" and time.time() - t0 > args.duration * 0.0 + 0.5:
-                # let the stop command reach the host, then finish
-                for _ in range(20):
-                    ex.spin_once(timeout_sec=0.02)
+        while time.time() - t0 < args.duration + 15.0:
+            time.sleep(0.05)
+            if sup.reason != "none":
+                time.sleep(0.5)  # let the estop command reach the host
                 break
+        ex.shutdown()
+
+    threading.Thread(target=monitor, daemon=True).start()
+    try:
+        ex.spin()
     finally:
         sup.write_log()
-        print(f"[ros] stop={sup.reason} samples={len(sup.rows)} log={out}")
+        print(f"[ros] stop={sup.reason} samples={len(sup.rows)} log={out}", flush=True)
         for n in nodes:
             n.destroy_node()
         rclpy.shutdown()
