@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import select
 import socket
 import sys
 import time
@@ -37,6 +38,7 @@ def main() -> int:
     ap.add_argument("--rate", type=float, default=CONTROL_RATE_HZ)
     ap.add_argument("--sim", action="store_true", help="no camera / no fan: plant simulator (dry-run driver)")
     ap.add_argument("--watchdog", type=float, default=0.2, help="seconds without a command before the fan is forced off")
+    ap.add_argument("--cmd-wait", type=float, default=0.012, help="max seconds to wait for the command of each sample")
     ap.add_argument("--max-seconds", type=float, default=60.0, help="hard stop of this bridge")
     args = ap.parse_args()
     if args.rate > CAMERA_MAX_FPS:
@@ -74,6 +76,8 @@ def main() -> int:
     t_origin: float | None = None
     perf0 = time.perf_counter()
     tick = 0
+    lat_ms: list[float] = []
+    misses = 0
     try:
         while True:
             now = time.perf_counter() - perf0
@@ -95,20 +99,34 @@ def main() -> int:
                 height = plant.h_cm if tick == 0 else plant.step(applied, dt=period)
                 det, proc = True, 0.5
 
-            # newest command wins; an estop command latches the fan off
+            # send the sample, then wait (<= cmd_wait) for the command computed from THIS sample and apply it at once,
+            # so the ROS pipeline adds only its own latency (same ordering as run_pid.py: decide -> set_duty immediately)
+            out.sendto(pack_sample(Sample(rel_t, tick, det, float(height), float(proc), float(applied))), (HOST, PORT_SAMPLE))
+            t_sent = time.perf_counter()
+            got = False
+            deadline = t_sent + args.cmd_wait
             while True:
-                try:
-                    data, _ = inp.recvfrom(64)
-                except BlockingIOError:
+                left = deadline - time.perf_counter()
+                if left <= 0:
+                    break
+                r, _, _ = select.select([inp], [], [], left)
+                if not r:
                     break
                 try:
+                    data, _ = inp.recvfrom(64)
                     c = unpack_cmd(data)
-                except ValueError:
+                except (BlockingIOError, ValueError):
                     continue
                 wd.feed(time.perf_counter())
                 if c.estop:
                     stopped = True
                 last_duty_cmd = c.duty
+                if c.estop or abs(c.t_s - rel_t) < 1e-6:
+                    lat_ms.append((time.perf_counter() - t_sent) * 1000.0)
+                    got = True
+                    break
+            if not got:
+                misses += 1
             if wd.check(time.perf_counter()) and not stopped:
                 print("[bridge] watchdog: no command, fan off")
                 stopped = True
@@ -117,12 +135,14 @@ def main() -> int:
                 applied = 0.0
             else:
                 applied, _ = driver.set_duty(last_duty_cmd, apply_slew_limit=True)
-
-            out.sendto(pack_sample(Sample(rel_t, tick, det, float(height), float(proc), float(applied))), (HOST, PORT_SAMPLE))
             tick += 1
     except KeyboardInterrupt:
         pass
     finally:
+        if lat_ms:
+            import numpy as _np
+
+            print(f"[bridge] ticks={tick} cmd_misses={misses} cmd_latency_ms mean={_np.mean(lat_ms):.1f} p95={_np.percentile(lat_ms,95):.1f} max={max(lat_ms):.1f}")
         try:
             driver.emergency_stop()
         finally:
