@@ -1,30 +1,28 @@
-# Handoff: Phase 3 팬 특성 스윕 · 시뮬레이터 · Baseline PID 착수
+# Handoff: 평가 당일 재시험 · 보고서 검토
 
-**Last session close**: 2026-12-09 22:44 (commit 35e9c7a)
-**상태**: ready (Phase 1·2 완료, Phase 3·4 학생 입회 승인 대기)
+**Last session close**: 2026-12-12 21:10
+**상태**: phase 1 ~ 6 구현 완료. 성능 미달 항목 있음 (아래).
 
 ## 세션 시작의 순서
-1. `git pull` → `git log --oneline 35e9c7a..HEAD` 로 지난 세션 이후 커밋을 **전부** 확인
-2. 이 파일 정독 → 「다음 작업 시퀀스」 를 계획으로 보고 → 학생 승인(팬 구동 입회) 후 착수
+1. `git pull` → `git log` 로 지난 커밋을 전부 확인 (노트북 · Pi 양쪽)
+2. 이 파일 정독 → 「다음 작업 시퀀스」 를 계획으로 보고하고 승인 후 착수
 
 ## 다음 작업 시퀀스 (단일)
-1. 사람 입회 하에 `GPIO12` `250 Hz` PWM 팬 단계별 듀티 스윕(`0→65→70→75→80→85→90→0%`, 약 24초)을 실행해 부양 임계 듀티·평형 추력·응답 지연을 실측하고 `check_log.py --rate 30` 통과를 확인함
-2. 실측 스윕 로그를 바탕으로 `sim/plant.py` 1차 물리 시뮬레이터를 피팅하고 단위 테스트를 통과시킴
-3. `src/ctrl/pid.py` (평형 듀티 Feedforward + 측정치 미분 필터 + Anti-windup PID) 를 구현하고 목표 높이(`10 cm`, `15 cm`, `20 cm`) 실물 제어 `n ≥ 3` baseline 로그를 확보함
-4. `logs/experiments/` 사전등재 후 `src/rl/q_tuner.py` 로 시뮬레이터 사전 학습 → 실물 Q-learning PID 튜닝(`n ≥ 3`) 비교 실험 및 `ros:jazzy-ros-core` 6개 노드 통합으로 넘어감
+1. 평가 당일: `docs/eval-day-checklist.md` 의 전체 10 ~ 40 cm 실행 (학생이 장치 옆에서) → 목표별 RMSE 확인
+2. 미달 목표는 체크리스트의 보정표 조정 규칙, 그다음 `--pick` 대체 프로필 순으로 조정 (학생 판단)
+3. `docs/report.md` 를 학생이 검토하고, 평가 당일 수치로 §4 를 갱신
+4. 평가 기본 경로는 `python3 src/ctrl/run_pid.py --loop --duration 15` (ROS 경로는 보조)
 
 ## 핵심 진입점
-- `AGENTS.md` — 프로젝트 규칙 · `hw/limits.py` — 팬/높이 안전 한계 · `src/sensing/vision.py` — 30Hz 비전 로거
-- 회의록: `docs/meeting-notes/2026-12-09-1245-kickoff-and-vision.md`
+- `AGENTS.md` · `hw/limits.py` · `src/ctrl/pid.py` · `src/ctrl/gain_profiles.json` · `src/sensing/calib_params.json`
+- ROS: `docs/specs/v5-ros2-spec.md`, `scripts/ros_mission.sh`
+- 실험: `logs/experiments/` (10 ~ 40 cm 확증, A/B, 이득 스윕, ROS 실물)
 
 ## 확정 (재론 불요)
-- GitHub 저장소 `Jaygg23/ESD2026` (SSH 키 인증) 및 Pi `~/ESD2026` 동기화 — 학생 · 2026-12-09 22:40
-- 7V 전원, `FAN_MAX_DUTY=1.0`, PCA9685 미사용 (`lgpio`/sysfs PWM) — 학생 · 2026-12-09 12:52
-- Pi 3 Debian 13 환경: `python3-opencv 4.10.0`, `docker.io`, `ros:jazzy-ros-core` 설치 완료; `30.01 Hz` 비전 `check_log.py` PASS — 2026-12-09 21:01
+- 제어기 v5b (재식별 v6 는 실물 한계 사이클로 폐기), 제어 50 Hz, 프로필: 20 · 25 · 30 cm `ki=0.010` Q 켬, 35 cm `kp=0.052` Q 끔 (후보 2), 40 cm `kp/ki` 후보 2 (후보 1 · 3 보존)
+- 30 ~ 40 cm 미달 · Q-learning 무효과 · ROS 실물 RMSE 1.54 (n=1) 는 보고서에 있는 그대로 기술
+- 새 커밋에 AI trailer 미사용 (r2). `docs/ai-usage.md` · 회의록 프롬프트 기록은 필수
 
 ## 미결 (결정할 사람)
-- 커밋 trailer (`Assisted-by:`) 사용 여부 — 학생
-- `GPIO12` 커널 하드웨어 PWM (`dtoverlay=pwm,pin=12,func=4`) 적용 여부 — Phase 3 시작 시 학생 확인
-
-## 환경 유의
-- Pi SSH 접속: `song@192.168.137.252` (Ethernet 2 `192.168.137.1/24`), 인터넷 필요 시 노트북 로컬 프록시 + `plink -R 18888:127.0.0.1:18888` 사용
+- 송윤우: 저장소 공개 범위, 평가 당일 프로필 선택, 보고서 최종 검토
+- 가정 (미검증): 30 ~ 40 cm 진동 원인 = 팬 응답 · 기류 외란
