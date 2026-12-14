@@ -67,4 +67,4 @@
 `tests/` 8 개 파일(`python tests/test_*.py`), 실물: `python3 src/ctrl/run_pid.py --loop --duration 15`, ROS: `scripts/ros_mission.sh <목표> <초> [--sim]`. 평가 당일 절차는 `docs/eval-day-checklist.md`.
 
 ## AI 사용 고지
-AI 코딩 도구(Claude Code)의 도움으로 코드 작성 · 실험 분석 · 문서 초안 작성을 했음. 구체적 기록은 `docs/ai-usage.md` 에 있으며, 실물 실험의 실행 · 판단 · 결정은 학생이 함.
+도구는 Claude Code 이며, 코드 (제어기 · 시뮬레이터 · Q-learning · ROS 2 노드) 의 초안 작성, 실험 로그 분석, 문서 초안 작성에 사용했음. 확인 방법: 제어 · 보정 값은 학생이 실물 장치에서 직접 구동해 눈금 대비 공 위치를 확인하고 로그 (`logs/`) 로 대조했고, 코드는 `tests/` 8 개 파일로 검증함. 세션별 사용 내용과 학생이 검토한 범위는 `docs/ai-usage.md`, 프롬프트 원문은 `docs/meeting-notes/` 에 있음.
