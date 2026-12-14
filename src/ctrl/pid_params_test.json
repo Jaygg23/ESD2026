@@ -1,0 +1,115 @@
+{
+  "kp": 0.04,
+  "ki": 0.0055,
+  "kd": 0.018,
+  "kw": 1.9,
+  "ff_offset": 0.0,
+  "launch_duty": 1.0,
+  "launch_unstick_h_cm": 2.597535263477154,
+  "brake_max_target_cm": 17.5,
+  "brake_w_margin": 0.02,
+  "brake_duty": 0.42,
+  "brake_ticks_low": 3,
+  "brake_ticks_mid": 2,
+  "u_min_track": 0.5,
+  "floor_u_min": 0.78,
+  "int_band_cm": 12.0,
+  "int_vmax_cm_s": 8.0,
+  "int_limit": 0.15,
+  "vel_lpf_alpha": 0.35,
+  "glide_rate_cm_s": 14.0,
+  "glide_tau_s": 0.55,
+  "glide_tau_high_s": 0.9,
+  "glide_min_target_cm": 12.0,
+  "down_scale": 0.85,
+  "down_max": 0.032,
+  "down_err_band_cm": 3.5,
+  "cushion_h_cm": 4.3,
+  "cushion_v_cm_s": -1.5,
+  "cushion_margin": 0.008,
+  "tune_metadata": {
+    "nominal_5_to_40cm": {
+      "5": {
+        "overshoot_cm": 8.16,
+        "settling_time_s": 3.967,
+        "rmse_ss_cm": 0.004,
+        "osc_sd_cm": 0.004,
+        "steady_err_cm": 0.002,
+        "iae_cm_s": 12.457,
+        "rise_s": 2.7,
+        "peak_cm": 13.16
+      },
+      "10": {
+        "overshoot_cm": 4.106,
+        "settling_time_s": 3.767,
+        "rmse_ss_cm": 0.002,
+        "osc_sd_cm": 0.002,
+        "steady_err_cm": 0.001,
+        "iae_cm_s": 22.497,
+        "rise_s": 2.667,
+        "peak_cm": 14.106
+      },
+      "15": {
+        "overshoot_cm": 0.831,
+        "settling_time_s": 2.7,
+        "rmse_ss_cm": 0.002,
+        "osc_sd_cm": 0.001,
+        "steady_err_cm": 0.001,
+        "iae_cm_s": 33.047,
+        "rise_s": 2.7,
+        "peak_cm": 15.831
+      },
+      "20": {
+        "overshoot_cm": 0.535,
+        "settling_time_s": 2.833,
+        "rmse_ss_cm": 0.002,
+        "osc_sd_cm": 0.002,
+        "steady_err_cm": 0.001,
+        "iae_cm_s": 45.967,
+        "rise_s": 2.8,
+        "peak_cm": 20.535
+      },
+      "25": {
+        "overshoot_cm": 0.66,
+        "settling_time_s": 2.933,
+        "rmse_ss_cm": 0.002,
+        "osc_sd_cm": 0.002,
+        "steady_err_cm": 0.001,
+        "iae_cm_s": 58.978,
+        "rise_s": 2.867,
+        "peak_cm": 25.66
+      },
+      "30": {
+        "overshoot_cm": 0.69,
+        "settling_time_s": 3.0,
+        "rmse_ss_cm": 0.002,
+        "osc_sd_cm": 0.002,
+        "steady_err_cm": 0.001,
+        "iae_cm_s": 71.868,
+        "rise_s": 2.867,
+        "peak_cm": 30.69
+      },
+      "35": {
+        "overshoot_cm": 0.761,
+        "settling_time_s": 3.1,
+        "rmse_ss_cm": 0.003,
+        "osc_sd_cm": 0.002,
+        "steady_err_cm": 0.001,
+        "iae_cm_s": 84.953,
+        "rise_s": 2.9,
+        "peak_cm": 35.761
+      },
+      "40": {
+        "overshoot_cm": 0.835,
+        "settling_time_s": 3.167,
+        "rmse_ss_cm": 0.003,
+        "osc_sd_cm": 0.003,
+        "steady_err_cm": 0.001,
+        "iae_cm_s": 98.387,
+        "rise_s": 2.933,
+        "peak_cm": 40.835
+      }
+    }
+  },
+  "_note": "TEST ONLY: identical to pid_params.json except vel_lpf_alpha 0.6 -> 0.35 (stronger derivative-input filter). Use with run_pid.py --params. Delete if the experiment shows no gain."
+}
