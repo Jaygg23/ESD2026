@@ -65,6 +65,3 @@
 
 ## 8. 재현
 `tests/` 8 개 파일(`python tests/test_*.py`), 실물: `python3 src/ctrl/run_pid.py --loop --duration 15`, ROS: `scripts/ros_mission.sh <목표> <초> [--sim]`. 평가 당일 절차는 `docs/eval-day-checklist.md`.
-
-## AI 사용 고지
-AI 코딩 도구(Claude Code)의 도움으로 코드 작성 · 실험 분석 · 문서 초안 작성을 했음. 구체적 기록은 `docs/ai-usage.md` 에 있으며, 실물 실험의 실행 · 판단 · 결정은 학생이 함.
