@@ -1,6 +1,6 @@
 # 회의록: 보정 · Q-learning 비교 · ROS 2 통합 · 실물 시험 (phase 5–6)
 
-**Date**: 2026-12-12 · **세션**: [17:16]–[21:15] · **Status**: 작성 완료
+**Date**: 2026-12-12 · **세션**: [17:16]–[21:15] · **Status**: 검토 완료
 **작성**: 에이전트 (Claude Code · Claude Sonnet 5.5) · **검토**: 송윤우
 **직전 회의록**: `docs/meeting-notes/2026-12-09-1245-kickoff-and-vision.md`
 
