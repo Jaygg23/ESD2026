@@ -39,7 +39,7 @@ for t in tests/test_*.py; do python3 $t; done          # 시험
 
 1. GitHub 에 저장소를 만들고 템플릿의 구조를 이식했습니다. 공개 범위와 지도교수 · 조교 초대는 강의 공지를 따릅니다
 2. 노트북과 Raspberry Pi 가 같은 `main` 이력을 씁니다 (노트북에서 push, Pi 에는 반영)
-3. `AGENTS.md` §0 을 채우고, `topics/` 에서 자기 주제 (`ball-levitation.md`) 의 내용을 §8 에 붙여 넣었습니다. 이것이 규칙 r0 입니다
+3. `AGENTS.md` §0 을 채우고, `topics/` 의 주제 파일 형식을 따라 자기 주제 (vision-based ball levitation) 의 규칙을 §8 에 직접 작성했습니다. 이것이 규칙 r0 입니다
 4. 쓰는 에이전트 도구가 규칙을 읽는지 확인합니다 (아래 「규칙 적재 확인」)
 5. 세션은 아래 「세션 시작 프롬프트」 로 열고, 닫을 때는 `/session-close` 를 씁니다
 
@@ -50,7 +50,7 @@ AGENTS.md                    규칙 원본 — 에이전트가 읽습니다
 handoff.md                   다음 세션의 단일 진입점 — 세션 끝마다 덮어씁니다
 CLAUDE.md                    Claude Code 용: "@AGENTS.md" 한 줄
 .claude/commands/session-close.md Claude Code 용 세션 종료 명령 (/session-close)
-topics/                      주제별 규칙 — 하나를 골라 AGENTS.md §8 에 붙여 넣습니다
+topics/                      주제별 규칙 예시 — 하나를 골라 AGENTS.md §8 에 붙여 넣습니다 (이 프로젝트의 규칙은 §8-D)
 docs/meeting-notes/          회의록 (TEMPLATE.md) — 세션 종료 때 에이전트가 작성합니다
 docs/ai-usage.md             AI 사용 기록 (필수)
 docs/retrospective.md        프롬프트 회고

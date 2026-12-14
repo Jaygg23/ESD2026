@@ -1,6 +1,6 @@
 # 실험: Phase 5 Q-Learning PID 이득 스케줄러 비교 검증
 
-**파일명**: `logs/experiments/2026-12-11-q-learning-pid-exp.md` · **회의록**: 작성 예정 (`docs/meeting-notes/2026-12-11-*.md`)
+**파일명**: `logs/experiments/2026-12-11-q-learning-pid-exp.md` · **회의록**: 없음 (12-11 세션의 회의록은 작성되지 않음)
 
 <!-- 문체: 「~함」 체. 1 절은 실행 전에 쓰고 커밋함. 결과를 본 뒤 1 절을 고치지 않음. -->
 
