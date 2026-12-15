@@ -1,0 +1,12 @@
+15 A r1 [hold] target=15cm stop=none rmse_ss=0.504cm osc_sd=0.439cm peak=16.856cm out=logs/hold_15cm_104315.csv
+30 A r1 [hold] target=30cm stop=none rmse_ss=3.218cm osc_sd=3.226cm peak=34.534cm out=logs/hold_30cm_104343.csv
+35 A r1 [hold] target=35cm stop=none rmse_ss=2.425cm osc_sd=2.43cm peak=39.768cm out=logs/hold_35cm_104411.csv
+40 A r1 [hold] target=40cm stop=none rmse_ss=2.151cm osc_sd=2.157cm peak=44.591cm out=logs/hold_40cm_104438.csv
+15 A r2 [hold] target=15cm stop=none rmse_ss=0.612cm osc_sd=0.582cm peak=16.254cm out=logs/hold_15cm_104505.csv
+30 A r2 [hold] target=30cm stop=none rmse_ss=1.299cm osc_sd=0.966cm peak=31.811cm out=logs/hold_30cm_104532.csv
+35 A r2 [hold] target=35cm stop=none rmse_ss=2.304cm osc_sd=2.102cm peak=39.655cm out=logs/hold_35cm_104559.csv
+40 A r2 [hold] target=40cm stop=none rmse_ss=2.176cm osc_sd=1.928cm peak=43.55cm out=logs/hold_40cm_104627.csv
+15 A r3 [hold] target=15cm stop=none rmse_ss=0.862cm osc_sd=0.629cm peak=17.026cm out=logs/hold_15cm_104654.csv
+30 A r3 [hold] target=30cm stop=none rmse_ss=1.704cm osc_sd=1.691cm peak=34.746cm out=logs/hold_30cm_104721.csv
+35 A r3 [hold] target=35cm stop=none rmse_ss=1.825cm osc_sd=1.625cm peak=39.787cm out=logs/hold_35cm_104748.csv
+40 A r3 [hold] target=40cm stop=none rmse_ss=1.592cm osc_sd=1.596cm peak=43.779cm out=logs/hold_40cm_104815.csv
