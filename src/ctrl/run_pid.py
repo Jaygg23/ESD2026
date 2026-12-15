@@ -13,7 +13,9 @@ import csv
 from dataclasses import dataclass
 import json
 import math
+import os
 from pathlib import Path
+import subprocess
 import sys
 import time
 from typing import Callable, Sequence
@@ -425,12 +427,53 @@ def run_closed_loop(
         "pid_config": ctrl.config.to_dict(),
         "metrics": {k: (round(v, 3) if math.isfinite(v) else "inf") for k, v in metrics.items()},
         "camera_settings": camera_settings,
+        "pi_environment_end": read_pi_environment(),
     }
     meta_path = out_csv.with_suffix(".meta.json")
     with open(meta_path, "w", encoding="utf-8") as mf:
         json.dump(summary, mf, indent=2)
 
     return summary
+
+
+def read_pi_environment() -> dict[str, object]:
+    """Snapshot of the board state for the run metadata (temperature, throttle flags, load). Never raises."""
+    env: dict[str, object] = {}
+
+    def _vc(arg: str) -> str | None:
+        try:
+            r = subprocess.run(["vcgencmd", *arg.split()], capture_output=True, text=True, timeout=1.0)
+            return r.stdout.strip() if r.returncode == 0 else None
+        except Exception:
+            return None
+
+    temp = _vc("measure_temp")
+    thr = _vc("get_throttled")
+    clk = _vc("measure_clock arm")
+    try:
+        env["temp_c"] = float(temp.split("=")[1].split("'")[0]) if temp else None
+    except Exception:
+        env["temp_c"] = None
+    try:
+        flags = int(thr.split("=")[1], 16) if thr else None
+    except Exception:
+        flags = None
+    env["throttled_hex"] = hex(flags) if flags is not None else None
+    if flags is not None:
+        env["undervoltage_now"] = bool(flags & 0x1)
+        env["freq_capped_now"] = bool(flags & 0x2)
+        env["throttled_now"] = bool(flags & 0x4)
+        env["undervoltage_since_boot"] = bool(flags & 0x10000)
+        env["throttled_since_boot"] = bool(flags & 0x40000)
+    try:
+        env["arm_clock_hz"] = int(clk.split("=")[1]) if clk else None
+    except Exception:
+        env["arm_clock_hz"] = None
+    try:
+        env["loadavg_1m"] = round(os.getloadavg()[0], 2)
+    except Exception:
+        env["loadavg_1m"] = None
+    return env
 
 
 def main() -> int:
