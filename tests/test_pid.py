@@ -180,6 +180,9 @@ def test_gain_profiles_within_limits_and_cover_alternatives():
         for k, (lo, hi) in bounds.items():
             if k in p:
                 assert lo <= p[k] <= hi, (tgt, k, p[k])
+    for tgt, p in entries:
+        if "vel_lpf_alpha" in p:
+            assert 0.05 <= p["vel_lpf_alpha"] <= 1.0, (tgt, p["vel_lpf_alpha"])
     # the active profile of each target with alternatives must be one of the stored alternatives
     for tgt, alts in prof["alternatives"].items():
         act = prof["active"][tgt]

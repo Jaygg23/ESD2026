@@ -5,7 +5,7 @@
     "25": {"ki": 0.010, "q": true},
     "30": {"ki": 0.010, "q": true},
     "35": {"kp": 0.052, "q": false},
-    "40": {"ki": 0.010, "q": false}
+    "40": {"ki": 0.010, "q": false, "vel_lpf_alpha": 0.35}
   },
   "alternatives": {
     "35": {
@@ -16,7 +16,8 @@
     "40": {
       "1": {"q": true, "eye_rank": 3, "log_rmse_n2": [1.91, 1.89]},
       "2": {"ki": 0.010, "q": false, "eye_rank": 2, "log_rmse_n2": [1.64, 1.84]},
-      "3": {"kp": 0.052, "ki": 0.010, "q": false, "eye_rank": 1, "log_rmse_n2": [1.43, 1.30]}
+      "3": {"kp": 0.052, "ki": 0.010, "q": false, "eye_rank": 1, "log_rmse_n2": [1.43, 1.30]},
+      "4": {"ki": 0.010, "q": false, "vel_lpf_alpha": 0.35, "note": "demo-site A/B 2026-12-15: T filter better in 6 of 6 paired runs"}
     }
   }
 }

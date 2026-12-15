@@ -39,7 +39,7 @@ def resolve_profile(cfg: PIDConfig, target_cm: int, picks: dict[str, str] | None
     key = str(int(target_cm))
     prof = prof_all["alternatives"][key][picks[key]] if key in picks else prof_all["active"].get(key)
     if prof:
-        ov = {k: float(prof[k]) for k in ("kp", "ki", "kd", "kw") if k in prof}
+        ov = {k: float(prof[k]) for k in ("kp", "ki", "kd", "kw", "vel_lpf_alpha") if k in prof}
         if ov:
             cfg = PIDConfig(**{**cfg.to_dict(), **ov}).clamped()
         if prof.get("q") is False:

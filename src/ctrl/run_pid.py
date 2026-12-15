@@ -483,7 +483,7 @@ def main() -> int:
                 else profiles["active"].get(str(tgt))
             )
         if prof:
-            ov = {k: float(prof[k]) for k in ("kp", "ki", "kd", "kw") if k in prof and getattr(args, k) is None}
+            ov = {k: float(prof[k]) for k in ("kp", "ki", "kd", "kw", "vel_lpf_alpha") if k in prof and getattr(args, k, None) is None}
             if ov:
                 c = PIDConfig(**{**c.to_dict(), **ov}).clamped()
             if prof.get("q") is False:
