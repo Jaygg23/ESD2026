@@ -49,3 +49,9 @@ cd ~/ESD2026; python3 src/ctrl/run_pid.py --loop --duration 15 --inputs 10,15,20
 
 ## 6. 기록
 측정한 로그는 `logs/hold_*.csv` 로 남음. 평가 결과는 `python3 tools/check_log.py <로그> --rate 50` 로 무결성을 확인한 뒤 인용함.
+
+## 시연 전 예열 (2026-12-15 기록)
+
+- 파이 · 팬을 데우는 시간이 필요한지는 **측정으로 확인하지 못함**: 5 분 이상 쉰 뒤 첫 런 20 개와 연속 런 149 개의 처리시간 · RMSE 에 차이가 없었음 (`logs/experiments/2026-12-15-venue-screening.md`). 파이 온도는 연속 구동 시 53 → 65 °C 로 올랐으나 성능 악화 추세는 없었음.
+- 절차로 권장 (효과는 미검증, 비용은 거의 없음): 시연 직전에 `python3 src/ctrl/run_pid.py --loop --duration 15` 로 20 cm 를 1 회, 이어서 10 ~ 40 cm 를 한 바퀴 돌려 팬 · 카메라 · 통신을 확인한 뒤 시작함. 약 4 분.
+- 시연 직전에 `vcgencmd get_throttled` 가 `0x0` 이 아니면 (이번 부팅에서는 `0x50000`, 저전압 이력) 전원 어댑터와 케이블을 점검함. 런마다 환경은 `.meta.json` 의 `pi_environment_end` 에 기록됨.
