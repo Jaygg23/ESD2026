@@ -21,7 +21,7 @@
 
 **실행**
 ```
-python3 src/ctrl/run_pid.py --loop --duration 15      # 목표 높이를 입력해 팬 제어 (장치 옆에서)
+python3 src/ctrl/run_pid.py --loop --duration 10      # 목표 높이를 입력해 팬 제어 (장치 옆에서)
 python3 src/ctrl/run_pid.py --target 20 --dry-run     # 팬 없이 시뮬레이션
 scripts/ros_mission.sh <목표cm> <초> [--sim]           # ROS 2 스택 (--sim 이면 팬 미구동)
 for t in tests/test_*.py; do python3 $t; done          # 시험
