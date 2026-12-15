@@ -1,0 +1,15 @@
+35 B r1 [hold] target=35cm stop=none rmse_ss=2.548cm osc_sd=2.084cm peak=40.898cm out=logs/hold_35cm_130617.csv
+35 G1_tau15 r1 [hold] target=35cm stop=none rmse_ss=2.478cm osc_sd=2.459cm peak=41.049cm out=logs/hold_35cm_130644.csv
+35 G2_tau25 r1 [hold] target=35cm stop=none rmse_ss=2.087cm osc_sd=2.07cm peak=39.017cm out=logs/hold_35cm_130712.csv
+35 G3_rate6 r1 [hold] target=35cm stop=none rmse_ss=2.054cm osc_sd=1.101cm peak=41.442cm out=logs/hold_35cm_130739.csv
+35 G4_rate6_tau20 r1 [hold] target=35cm stop=none rmse_ss=2.592cm osc_sd=1.799cm peak=41.049cm out=logs/hold_35cm_130806.csv
+35 B r2 [hold] target=35cm stop=none rmse_ss=2.017cm osc_sd=2.001cm peak=38.119cm out=logs/hold_35cm_130833.csv
+35 G1_tau15 r2 [hold] target=35cm stop=none rmse_ss=2.395cm osc_sd=2.399cm peak=39.378cm out=logs/hold_35cm_130900.csv
+35 G2_tau25 r2 [hold] target=35cm stop=none rmse_ss=1.887cm osc_sd=1.441cm peak=41.649cm out=logs/hold_35cm_130927.csv
+35 G3_rate6 r2 [hold] target=35cm stop=none rmse_ss=2.289cm osc_sd=2.255cm peak=41.47cm out=logs/hold_35cm_130954.csv
+35 G4_rate6_tau20 r2 [hold] target=35cm stop=none rmse_ss=1.346cm osc_sd=1.342cm peak=39.843cm out=logs/hold_35cm_131025.csv
+35 B r3 [hold] target=35cm stop=none rmse_ss=1.971cm osc_sd=1.76cm peak=39.446cm out=logs/hold_35cm_131052.csv
+35 G1_tau15 r3 [hold] target=35cm stop=none rmse_ss=2.731cm osc_sd=2.569cm peak=39.025cm out=logs/hold_35cm_131120.csv
+35 G2_tau25 r3 [hold] target=35cm stop=none rmse_ss=2.711cm osc_sd=2.603cm peak=40.165cm out=logs/hold_35cm_131147.csv
+35 G3_rate6 r3 [hold] target=35cm stop=none rmse_ss=2.259cm osc_sd=1.959cm peak=40.259cm out=logs/hold_35cm_131214.csv
+35 G4_rate6_tau20 r3 [hold] target=35cm stop=none rmse_ss=1.8cm osc_sd=1.139cm peak=38.291cm out=logs/hold_35cm_131241.csv
