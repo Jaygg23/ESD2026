@@ -181,6 +181,10 @@ def test_gain_profiles_within_limits_and_cover_alternatives():
             if k in p:
                 assert lo <= p[k] <= hi, (tgt, k, p[k])
     for tgt, p in entries:
+        if "ff_offset" in p:
+            assert -0.10 <= p["ff_offset"] <= 0.10, (tgt, p["ff_offset"])
+        if "int_limit" in p:
+            assert 0.01 <= p["int_limit"] <= 0.20, (tgt, p["int_limit"])
         if "vel_lpf_alpha" in p:
             assert 0.05 <= p["vel_lpf_alpha"] <= 1.0, (tgt, p["vel_lpf_alpha"])
     # the active profile of each target with alternatives must be one of the stored alternatives
