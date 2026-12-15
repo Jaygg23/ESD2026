@@ -1,0 +1,7 @@
+10 R1 [hold] target=10cm stop=none rmse_ss=1.067cm osc_sd=1.069cm peak=11.841cm out=logs/hold_10cm_123014.csv
+15 R1 [hold] target=15cm stop=none rmse_ss=0.697cm osc_sd=0.697cm peak=16.788cm out=logs/hold_15cm_123041.csv
+20 R1 [hold] target=20cm stop=none rmse_ss=0.868cm osc_sd=0.827cm peak=22.185cm out=logs/hold_20cm_123108.csv
+25 R1 [hold] target=25cm stop=none rmse_ss=0.815cm osc_sd=0.807cm peak=27.815cm out=logs/hold_25cm_123135.csv
+30 R1 [hold] target=30cm stop=none rmse_ss=1.497cm osc_sd=1.108cm peak=32.696cm out=logs/hold_30cm_123202.csv
+35 R1 [hold] target=35cm stop=none rmse_ss=1.909cm osc_sd=1.886cm peak=40.032cm out=logs/hold_35cm_123230.csv
+40 R1 [hold] target=40cm stop=none rmse_ss=1.485cm osc_sd=1.488cm peak=44.214cm out=logs/hold_40cm_123257.csv
